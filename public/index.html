@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1420" />
+  <title>Docker-UNO</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect rx='18' width='100' height='100' fill='%23e74c3c'/><ellipse cx='50' cy='50' rx='38' ry='26' fill='white' transform='rotate(-20 50 50)'/><text x='50' y='62' text-anchor='middle' font-size='32' font-weight='900' font-family='Arial' fill='%23e74c3c' transform='rotate(-20 50 50)'>UNO</text></svg>" />
+</head>
+<body>
+  <div id="app">
+    <!-- ========== HOME ========== -->
+    <section id="screen-home" class="screen">
+      <div class="home-bg"></div>
+      <div class="home-card">
+        <h1 class="logo">DOCKER<span>UNO</span></h1>
+        <p class="tagline">Self-hosted multiplayer UNO · rooms · house rules · DLC-style packs</p>
+
+        <label class="field">
+          <span>Your name</span>
+          <input id="name-input" type="text" maxlength="20" placeholder="e.g. Alex" autocomplete="nickname" />
+        </label>
+
+        <div class="home-actions">
+          <button id="btn-create" class="btn primary big">Create room</button>
+          <div class="join-row">
+            <input id="code-input" type="text" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" />
+            <button id="btn-join" class="btn">Join</button>
+          </div>
+        </div>
+
+        <p id="home-error" class="error" hidden></p>
+
+        <details class="about">
+          <summary>About &amp; features</summary>
+          <ul>
+            <li>Play on phone, tablet &amp; PC — one responsive table</li>
+            <li>Private rooms with shareable codes, multiple games at once</li>
+            <li>8 combinable house rules (Stacking, 7-0, Jump-In, Force Play, No Bluffing, Draw to Match, Skip n' Flip, Draw &amp; Play)</li>
+            <li>DLC-style packs: Flip!, All Wild!, Show 'Em No Mercy, FLEX!, Party! Mania, 50th Anniversary, Rabbids, Just Dance, Rayman, Fenyx's Quest, Valhalla, Call of Yara &amp; cosmetic themes</li>
+            <li>Standard free-for-all or 2v2 teams mode</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <!-- ========== LOBBY ========== -->
+    <section id="screen-lobby" class="screen" hidden>
+      <header class="topbar">
+        <div class="logo small">DOCKER<span>UNO</span></div>
+        <div class="room-code">Room <button id="lobby-code" class="code-chip" title="Copy code">·····</button></div>
+        <button id="btn-leave-lobby" class="btn ghost">Leave</button>
+      </header>
+
+      <div class="lobby-grid">
+        <div class="panel players-panel">
+          <h2>Players <span id="lobby-count" class="muted"></span></h2>
+          <ul id="lobby-players" class="player-list"></ul>
+          <div class="chat-box">
+            <div id="lobby-chat" class="chat-log"></div>
+            <form id="lobby-chat-form" class="chat-form">
+              <input id="lobby-chat-input" type="text" maxlength="200" placeholder="Say something…" autocomplete="off" />
+              <button class="btn small" type="submit">Send</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel settings-panel" id="settings-panel">
+          <h2>Game setup <span id="settings-hint" class="muted"></span></h2>
+
+          <div class="setting-group">
+            <h3>Mode</h3>
+            <div class="seg" id="mode-seg">
+              <button data-val="standard" class="seg-btn">Standard</button>
+              <button data-val="teams" class="seg-btn">2v2 Teams</button>
+            </div>
+          </div>
+
+          <div class="setting-group row2">
+            <label class="field compact">
+              <span>First to</span>
+              <select id="target-score">
+                <option value="100">100 pts</option>
+                <option value="250">250 pts</option>
+                <option value="500" selected>500 pts</option>
+                <option value="1000">1000 pts</option>
+              </select>
+            </label>
+            <label class="field compact">
+              <span>Turn timer</span>
+              <select id="turn-timer">
+                <option value="0" selected>Off</option>
+                <option value="10">10s</option>
+                <option value="15">15s</option>
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="setting-group">
+            <h3>Deck pack <span class="muted">(one)</span></h3>
+            <div id="deck-packs" class="pack-grid"></div>
+          </div>
+
+          <div class="setting-group">
+            <h3>Extra packs <span class="muted">(combine freely)</span></h3>
+            <div id="additive-packs" class="pack-grid"></div>
+          </div>
+
+          <div class="setting-group">
+            <h3>Table themes</h3>
+            <div id="cosmetic-packs" class="pack-grid"></div>
+          </div>
+
+          <div class="setting-group">
+            <h3>House rules</h3>
+            <div id="house-rules" class="rule-list"></div>
+          </div>
+
+          <p id="settings-error" class="error" hidden></p>
+        </div>
+      </div>
+
+      <footer class="lobby-footer">
+        <div id="lobby-settings-label" class="muted"></div>
+        <button id="btn-start" class="btn primary big">Start game</button>
+      </footer>
+    </section>
+
+    <!-- ========== GAME ========== -->
+    <section id="screen-game" class="screen" hidden>
+      <header class="topbar game-top">
+        <div class="logo small">DOCKER<span>UNO</span></div>
+        <div class="room-code">Room <button id="game-code" class="code-chip">·····</button></div>
+        <div id="game-meta" class="game-meta"></div>
+        <button id="btn-leave-game" class="btn ghost">Leave</button>
+      </header>
+
+      <div id="game-table" class="game-table">
+        <!-- opponents row -->
+        <div id="opponents" class="opponents"></div>
+
+        <!-- center -->
+        <div class="center-area">
+          <div id="turn-banner" class="turn-banner"></div>
+          <div class="piles">
+            <div class="pile draw-pile" id="draw-pile" title="Draw pile">
+              <div class="card back"><span>UNO</span></div>
+              <div class="pile-count" id="deck-count">0</div>
+            </div>
+            <div class="pile discard-pile" id="discard-pile">
+              <div id="top-card" class="card-slot"></div>
+              <div class="color-orb" id="active-color" title="Active colour"></div>
+            </div>
+          </div>
+          <div id="table-status" class="table-status"></div>
+        </div>
+
+        <!-- log ticker -->
+        <div id="game-log" class="game-log"></div>
+
+        <!-- my hand -->
+        <div class="hand-area">
+          <div id="my-info" class="my-info"></div>
+          <div id="my-hand" class="hand"></div>
+          <div id="action-bar" class="action-bar"></div>
+        </div>
+      </div>
+
+      <!-- floating notices -->
+      <div id="toast-stack" class="toast-stack"></div>
+
+      <!-- ========== MODALS ========== -->
+      <div id="modal-root" class="modal-root" hidden>
+        <div class="modal-backdrop"></div>
+        <div class="modal" id="modal"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/js/cards.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
