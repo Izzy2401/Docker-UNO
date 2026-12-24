@@ -42,6 +42,36 @@ function shuffle(arr) {
   return arr;
 }
 
+/** Lifetime player stats (cumulative across rematch within a room). */
+function makeStats() {
+  return {
+    gamesWon: 0,
+    roundsWon: 0,
+    cardsPlayed: 0,
+    specialsPlayed: 0,
+    wildsPlayed: 0,
+    cardsDrawn: 0,
+    unoCalls: 0,
+    catches: 0,
+    jumpIns: 0,
+    stacks: 0,
+    penaltiesTaken: 0,
+    penaltyCards: 0,
+    challenges: 0,
+    challengeWins: 0,
+    pointsScored: 0,
+    bestRound: 0,
+  };
+}
+
+function mergeStats(base, extra) {
+  if (!extra) return base;
+  for (const k of Object.keys(base)) {
+    if (typeof base[k] === 'number' && typeof extra[k] === 'number') base[k] += extra[k];
+  }
+  return base;
+}
+
 function drawValue(f) {
   const v = f.value;
   if (v === 'draw1') return 1;
@@ -61,7 +91,7 @@ const KEEP_COLOR = new Set([
 ]);
 
 class Game {
-  constructor(settings, players) {
+  constructor(settings, players, prevStats) {
     this.settings = validateSettings(settings);
     this.createdAt = Date.now();
     this.roundNo = 0;
@@ -88,6 +118,8 @@ class Game {
       firstMatchFree: false,
       peekUntil: 0,
       _skip: false,
+      // cumulative stats (seeded from previous match on rematch)
+      stats: mergeStats(makeStats(), prevStats && prevStats[p.id]),
     }));
     this.phase = 'playing';
     this.log = [];
@@ -108,6 +140,8 @@ class Game {
     this._pendingWinner = null; // emptied hand while a pending must resolve first
     this._underColor = null;
     this._lastWildPlayer = null;
+    this._autoAcceptAt = 0;
+    this._autoDrawAt = 0;
     this.current = 0;
     this.dir = 1;
     this.color = 'red';
@@ -272,6 +306,8 @@ class Game {
     this._pendingWinner = null;
     this._underColor = null;
     this._lastWildPlayer = null;
+    this._autoAcceptAt = 0;
+    this._autoDrawAt = 0;
 
     for (const p of this.players) {
       p.hand = [];
@@ -354,6 +390,13 @@ class Game {
     this.turnGen += 1;
     this.turnState = null;
     this.turnAt = 0;
+    this._autoDrawAt = 0;
+    this._autoAcceptAt = 0;
+
+    // Nothing playable → auto-draw shortly (after any jump-in window closes)
+    if (!this.pending && this.playableCards(this.current).length === 0) {
+      this._autoDrawAt = Date.now() + 1600;
+    }
 
     if (p.curseTurns > 0 && !this.pending) {
       this.pending = {
@@ -473,6 +516,7 @@ class Game {
       }
       this.jump = null;
       this.current = seat;
+      p.stats.jumpIns += 1;
       this.logEvent(`${p.name} JUMPS IN with ${this.cardLabel(f)}!`);
       return this.resolvePlay(seat, card, opts);
     }
@@ -507,6 +551,9 @@ class Game {
     p.hand = p.hand.filter((c) => c.id !== card.id);
     this.discard.push(card);
     p.plays += 1;
+    p.stats.cardsPlayed += 1;
+    if (f.kind !== 'number') p.stats.specialsPlayed += 1;
+    if (f.kind === 'wild') p.stats.wildsPlayed += 1;
     if (p.plays % 3 === 0 && this.settings.packs.includes('valhalla')) {
       p.cargo += 1;
       this.logEvent(`${p.name} collects cargo! (${p.cargo} total)`);
@@ -1094,6 +1141,40 @@ class Game {
     this.turnGen += 1;
     this.turnState = null;
     this.turnAt = 0;
+    this._autoAcceptAt = 0;
+    this._autoDrawAt = 0;
+
+    // Jump-In window on draw plays (someone else may slam an identical card)
+    if (this.settings.rules.jumpIn) {
+      const others = this.jumpEligible(source).filter((i) => i !== target);
+      if (others.length) {
+        this.jump = { at: Date.now() + JUMP_MS, eligible: others };
+        this.logEvent('Jump-in window open — someone can slam an identical card!');
+      }
+    }
+  }
+
+  /** Interactive response options for a draw penalty (stack/challenge/skip/deflect/pay). */
+  drawResponseOptions(seat) {
+    const pend = this.pending;
+    if (!pend || pend.type !== 'draw' || pend.seat !== seat) return false;
+    if (pend.challenge && !this.settings.rules.noBluffing) return true;
+    if (pend.stackable && this.settings.rules.stacking && this.hasStackableCard(seat, pend.stackTop)) return true;
+    if (this.settings.rules.skipNFlip && this.hasSkipFlip(seat)) return true;
+    if (this.hasDeflect(seat)) return true;
+    if (this.settings.packs.includes('yara') && pend.amount != null && this.players[seat].pesos >= pend.amount * 3) return true;
+    return false;
+  }
+
+  hasStackableCard(seat, stackTop) {
+    return this.players[seat].hand.some((c) => {
+      const val = drawValue(this.face(c));
+      if (val == null) return false;
+      const mode = this.settings.stackingMode;
+      if (mode === 'same') return val === stackTop;
+      if (mode === 'strict') return val >= stackTop;
+      return true;
+    });
   }
 
   challengeInfo(source, top) {
@@ -1148,6 +1229,9 @@ class Game {
       }
       p.hand = p.hand.filter((c) => c.id !== card.id);
       this.discard.push(card);
+      p.stats.stacks += 1;
+      p.stats.cardsPlayed += 1;
+      if (f.kind !== 'number') p.stats.specialsPlayed += 1;
       const newAmount = (pend.amount || 0) + val;
       this.logEvent(`${p.name} stacks! Total is now +${newAmount}.`);
       if (p.hand.length === 1 && !p.unoCalled) this.openCatch(seat);
@@ -1266,6 +1350,9 @@ class Game {
         if (f.color === pend.untilColor && f.color !== 'wild') break;
       }
       this.logEvent(`${p.name} draws ${n} until ${colorName(pend.untilColor)}.`);
+      p.stats.cardsDrawn += n;
+      p.stats.penaltiesTaken += 1;
+      p.stats.penaltyCards += n;
       this.checkMercy(seat, pend.source);
       if (n && this.link) {
         const partner = this.link[0] === seat ? this.link[1] : this.link[1] === seat ? this.link[0] : -1;
@@ -1274,7 +1361,11 @@ class Game {
         }
       }
     } else {
-      this.giveCards(seat, pend.amount || 0, pend.source, { consumeBoost: false });
+      const amt = pend.amount || 0;
+      this.giveCards(seat, amt, pend.source, { consumeBoost: false });
+      p.stats.cardsDrawn += amt;
+      p.stats.penaltiesTaken += 1;
+      p.stats.penaltyCards += amt;
     }
     if (this.phase !== 'playing') return;
     if (this.checkPendingWinner()) return;
@@ -1313,8 +1404,10 @@ class Game {
     const offender = this.players[ch.offender];
     this.logEvent(`${this.players[seat].name} CHALLENGES ${offender.name}'s ${valueName(ch.kind)}!`);
     this.pending = null;
+    this.players[seat].stats.challenges += 1;
 
     if (ch.guilty) {
+      this.players[seat].stats.challengeWins += 1;
       this.logEvent(`${offender.name} was bluffing — they had a ${colorName(ch.underColor)} card!`);
       if (ch.kind === 'wdColor') {
         const n = this.drawUntilColor(ch.offender, ch.chosen || this.color);
@@ -1377,6 +1470,7 @@ class Game {
     if (kind === 'uno') {
       if (seat !== win.seat) throw new err('Only the player with one card can call UNO here.');
       this.players[seat].unoCalled = true;
+      this.players[seat].stats.unoCalls += 1;
       this.catchWin = null;
       this.logEvent(`${this.players[seat].name} yells UNO just in time!`);
       return;
@@ -1385,6 +1479,8 @@ class Game {
       if (seat === win.seat) throw new err('You cannot catch yourself.');
       const target = win.seat;
       this.catchWin = null;
+      this.players[seat].stats.catches += 1;
+      this.players[target].stats.penaltyCards += 2;
       this.logEvent(`${this.players[seat].name} catches ${this.players[target].name}! +2 cards.`);
       this.giveCards(target, 2, seat, {});
       this.players[target].unoCalled = false;
@@ -1545,6 +1641,7 @@ class Game {
       }
       this.nextDrawBoost = 0;
       this.logEvent(`${p.name} draws ${n} to match.`);
+      p.stats.cardsDrawn += n;
       this.checkMercy(seat, null);
       if (this.phase !== 'playing') return;
       if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
@@ -1572,6 +1669,7 @@ class Game {
       return;
     }
     this.logEvent(`${p.name} draws ${drawnCards.length} card${drawnCards.length > 1 ? 's' : ''}.`);
+    p.stats.cardsDrawn += drawnCards.length;
     this.checkMercy(seat, null);
     if (this.phase !== 'playing') return;
     if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
@@ -1630,6 +1728,8 @@ class Game {
     if (!matches) throw new err(`You need a ${colorName(pile.color)} card (or a wild).`);
     p.hand = p.hand.filter((c) => c.id !== card.id);
     pile.cards.push(card);
+    p.stats.cardsPlayed += 1;
+    if (f.kind !== 'number') p.stats.specialsPlayed += 1;
     this.logEvent(`${p.name} adds to the mini-pile.`);
     const nxt = this.advanceFrom(seat, this.dir);
     pile.current = nxt;
@@ -1702,11 +1802,28 @@ class Game {
     const cargoBonus = w.cargo * 10;
     const gained = total + cargoBonus;
     w.score += gained;
+    w.stats.roundsWon += 1;
+    w.stats.pointsScored += gained;
+    if (gained > w.stats.bestRound) w.stats.bestRound = gained;
     this.logEvent(`${w.name} wins the round (+${gained}${cargoBonus ? ` incl. ${cargoBonus} cargo` : ''}) — ${reason}.`);
 
     const teamScore = (t) => this.players.filter((p) => p.team === t).reduce((s, p) => s + p.score, 0);
     const target = this.settings.targetScore;
     const winnerTeamScore = this.settings.mode === 'teams' ? teamScore(w.team) : w.score;
+    const gameOver = winnerTeamScore >= target;
+
+    if (gameOver) {
+      this.phase = 'gameEnd';
+      this.gameWinner = this.settings.mode === 'teams'
+        ? { team: w.team, names: this.players.filter((p) => p.team === w.team).map((p) => p.name) }
+        : { seat: winner, name: w.name };
+      if (this.settings.mode === 'teams') {
+        for (const p of this.players) if (p.team === w.team) p.stats.gamesWon += 1;
+      } else {
+        w.stats.gamesWon += 1;
+      }
+    }
+
     this.results = {
       winner,
       winnerName: w.name,
@@ -1714,18 +1831,16 @@ class Game {
       reason,
       gained,
       breakdown,
+      gameOver,
       scores: this.players.map((p, i) => ({
         seat: i, name: p.name, score: p.score,
         team: p.team, mercyOut: p.mercyOut, cargo: p.cargo,
+        stats: Object.assign({}, p.stats),
       })),
       target,
     };
 
-    if (winnerTeamScore >= target) {
-      this.phase = 'gameEnd';
-      this.gameWinner = this.settings.mode === 'teams'
-        ? { team: w.team, names: this.players.filter((p) => p.team === w.team).map((p) => p.name) }
-        : { seat: winner, name: w.name };
+    if (gameOver) {
       const who = this.settings.mode === 'teams'
         ? `Team ${w.team === 0 ? 'A' : 'B'} (${this.gameWinner.names.join(', ')})`
         : w.name;
@@ -1757,7 +1872,9 @@ class Game {
     if (this.jump && now >= this.jump.at) {
       this.jump = null;
       changed = true;
-      if (this.phase === 'playing' && !this.pending && !this.miniPile) {
+      if (this.phase === 'playing' && this.pending && this.pending.type === 'draw') {
+        this._autoAcceptAt = now + 1200; // re-arm auto-accept after jump window
+      } else if (this.phase === 'playing' && !this.pending && !this.miniPile) {
         this.endTurn();
       }
     }
@@ -1765,7 +1882,24 @@ class Game {
     // pendings
     if (this.pending) {
       const pend = this.pending;
-      if (now >= pend.deadline) {
+      // Auto-accept draw penalty when the victim has no interactive options
+      // (and the jump-in window, if any, has closed).
+      if (pend.type === 'draw' && !this.jump && pend.seat >= 0) {
+        if (!this._autoAcceptAt) this._autoAcceptAt = now + 1800;
+        if (now >= this._autoAcceptAt && !this.drawResponseOptions(pend.seat)) {
+          changed = true;
+          this.logEvent('No response available — penalty taken automatically.');
+          try { this.resolvePenaltyAccept(pend.seat); } catch (e) {
+            this.pending = null;
+            this.logEvent(`(auto-resolved: ${e.message})`);
+            if (this.phase === 'playing') this.endTurn();
+          }
+          this._autoAcceptAt = 0;
+        }
+      } else if (pend.type === 'draw') {
+        this._autoAcceptAt = 0;
+      }
+      if (this.pending && now >= pend.deadline) {
         changed = true;
         try {
           if (pend.type === 'draw') {
@@ -1807,6 +1941,22 @@ class Game {
       } else if (this.miniPile && !this.turnAt) {
         // pile turns always get a deadline so an AFK player cannot stall the table
         this.turnAt = now + 30000;
+      }
+    }
+
+    // auto-draw when the current player has nothing to play (post jump-in window)
+    if (this.phase === 'playing' && !this.pending && !this.jump && !this.miniPile &&
+        this._autoDrawAt && now >= this._autoDrawAt) {
+      this._autoDrawAt = 0;
+      const seat = this.current;
+      const p = this.players[seat];
+      if (p && !p.mercyOut && !this.turnState && this.playableCards(seat).length === 0) {
+        changed = true;
+        this.logEvent(`${p.name} has no valid card — draws automatically.`);
+        try { this.drawAction(seat); } catch (e) {
+          this.logEvent(`(auto-draw failed: ${e.message})`);
+          try { if (this.phase === 'playing' && !this.pending) this.endTurn(); } catch (_) {}
+        }
       }
     }
 
@@ -1950,6 +2100,7 @@ class Game {
         curse: p.curseTurns > 0,
         peeking: p.peekUntil > now,
         isCurrent: this.phase === 'playing' && i === this.current,
+        stats: p.stats,
       };
     });
 
@@ -1971,7 +2122,7 @@ class Game {
           untilColor: pend.untilColor || null,
           stackTop: pend.stackTop,
           by: pend.by,
-          canStack: !!(pend.type === 'draw' && pend.stackable && pend.seat === vIdx && this.settings.rules.stacking),
+          canStack: !!(pend.type === 'draw' && pend.stackable && pend.seat === vIdx && this.settings.rules.stacking && this.hasStackableCard(vIdx, pend.stackTop)),
           canChallenge: !!(pend.type === 'draw' && pend.challenge && pend.seat === vIdx && !this.settings.rules.noBluffing),
           canSkipFlip: !!(pend.type === 'draw' && this.settings.rules.skipNFlip && pend.seat === vIdx && this.hasSkipFlip(vIdx)),
           canDeflect: !!(pend.type === 'draw' && pend.seat === vIdx && this.hasDeflect(vIdx)),
@@ -2002,6 +2153,7 @@ class Game {
         curse: v.curseTurns > 0,
         peeking: v.peekUntil > now,
         mercyOut: v.mercyOut,
+        stats: v.stats,
       } : null,
       players,
       current: this.current,
@@ -2133,4 +2285,4 @@ function valueName(v) {
   return map[v] || v;
 }
 
-module.exports = { Game, err, colorName, valueName, SEAT_COLORS, GOD_NAMES };
+module.exports = { Game, err, colorName, valueName, SEAT_COLORS, GOD_NAMES, makeStats };

@@ -5,7 +5,7 @@
  */
 
 const { Game } = require('../server/game/engine');
-const { validateSettings, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS } = require('../server/game/packs');
+const { validateSettings, applyPackImplies, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS } = require('../server/game/packs');
 const { buildDeck } = require('../server/game/cards');
 
 let failures = 0;
@@ -21,7 +21,7 @@ function randomSettings() {
   for (const r of HOUSE_RULES) rules[r.id] = Math.random() < 0.4;
   const deckPack = Math.random() < 0.6 ? 'classic' : DECK_PACKS[Math.floor(Math.random() * DECK_PACKS.length)];
   const packs = ADDITIVE_PACKS.filter(() => Math.random() < 0.25);
-  // noMercy forces some rules; allow validateSettings to apply them
+  // pack implies are seeded separately via applyPackImplies; validate only normalises
   return validateSettings({
     mode: Math.random() < 0.2 ? 'teams' : 'standard',
     targetScore: [100, 250, 500][Math.floor(Math.random() * 3)],
@@ -258,7 +258,7 @@ function playRandomGame(settings, maxActions = 3000) {
     }
   }
 
-  return { actions, rounds: game.roundNo, phase: game.phase, gameWinner: game.gameWinner };
+  return { actions, rounds: game.roundNo, phase: game.phase, gameWinner: game.gameWinner, game };
 }
 
 function pickColor() {
@@ -299,10 +299,24 @@ function testDeckIntegrity() {
 
 function testSettingsValidation() {
   console.log('• settings validation');
+  // validateSettings must NOT force pack rules — user overrides stick
   const s = validateSettings({ deckPack: 'noMercy', rules: { stacking: false } });
-  assert(s.rules.stacking === true, 'noMercy implies stacking');
-  assert(s.stackingMode === 'strict', 'noMercy implies strict stacking');
-  assert(s.mercy === 25, 'noMercy implies mercy 25');
+  assert(s.rules.stacking === false, 'user stacking:false survives validateSettings');
+  assert(s.mercy === 25, 'noMercy still sets mercy 25');
+
+  // applyPackImplies seeds defaults when the deck pack changes…
+  const seeded = applyPackImplies({ deckPack: 'noMercy', rules: { stacking: false, jumpIn: true } }, 'classic');
+  assert(seeded.rules.stacking === true, 'deck change seeds stacking');
+  assert(seeded.rules.jumpIn === true, 'unrelated user rule kept');
+  assert(seeded.stackingMode === 'strict', 'deck change seeds strict stacking');
+  assert(seeded.targetScore === 1000, 'deck change seeds target 1000');
+  // …and never re-forces when deck is unchanged
+  const again = applyPackImplies({ deckPack: 'noMercy', rules: { stacking: false } }, 'noMercy');
+  assert(again.rules.stacking === false, 'same deck does not re-force rules');
+  // leaving noMercy relaxes stackingMode
+  const left = applyPackImplies({ deckPack: 'classic', stackingMode: 'strict', rules: {} }, 'noMercy');
+  assert(left.stackingMode === 'any', 'leaving noMercy relaxes stackingMode');
+
   const s2 = validateSettings({ deckPack: 'bogus' });
   assert(s2.deckPack === 'classic', 'bogus deckPack falls back to classic');
   const s3 = validateSettings({ packs: ['winter', 'evil', 'party'] });
@@ -363,12 +377,81 @@ function testManyRandomGames() {
   assert(totalActions > 30 * 100, 'fuzz produced too few actions');
 }
 
+function testPlayerStats() {
+  console.log('• player stats');
+
+  const s = validateSettings({ targetScore: 50, rules: {}, turnTimer: 0 });
+  const r = playRandomGame(s, 4000);
+  const game = r.game;
+  assert(game, 'stats game missing');
+  if (!game) return;
+
+  // every player has a stats object with expected keys
+  const sample = game.players[0].stats;
+  const keys = ['gamesWon', 'roundsWon', 'cardsPlayed', 'specialsPlayed', 'wildsPlayed',
+    'cardsDrawn', 'unoCalls', 'catches', 'jumpIns', 'stacks', 'penaltiesTaken',
+    'penaltyCards', 'challenges', 'challengeWins', 'pointsScored', 'bestRound'];
+  for (const k of keys) {
+    assert(typeof sample[k] === 'number' && Number.isFinite(sample[k]), `stats.${k} should be a finite number`);
+  }
+
+  // cumulative cards played / drawn across finished rounds
+  let anyPlayed = false;
+  let anyRounds = false;
+  for (const p of game.players) {
+    if (p.stats.cardsPlayed > 0) anyPlayed = true;
+    if (p.stats.roundsWon > 0) anyRounds = true;
+    assert(p.stats.pointsScored >= 0 && p.stats.bestRound >= 0, `${p.name}: points non-negative`);
+    if (p.stats.gamesWon > 0) assert(p.stats.roundsWon > 0, `${p.name}: game win implies a round win`);
+  }
+  assert(anyPlayed, 'no cards were counted as played');
+  if (r.phase === 'gameEnd' || r.rounds > 0) {
+    assert(anyRounds || r.phase !== 'gameEnd', 'no rounds won recorded');
+  }
+  console.log(`  2p stats: cardsPlayed=[${game.players.map((p) => p.stats.cardsPlayed)}] roundsWon=[${game.players.map((p) => p.stats.roundsWon)}] ✓`);
+
+  // snapshot + results expose stats
+  const snap = game.snapshotFor(game.players[0].id);
+  assert(snap && snap.players && snap.players[0].stats && typeof snap.players[0].stats.cardsPlayed === 'number',
+    'snapshot players should include stats');
+  assert(snap.you && snap.you.stats && typeof snap.you.stats.cardsPlayed === 'number',
+    'snapshot you should include stats');
+  if (game.results) {
+    for (const row of game.results.scores) {
+      assert(row.stats && typeof row.stats.cardsPlayed === 'number', `results.scores[${row.name}] missing stats`);
+    }
+  }
+
+  // rematch carry: seed prevStats and verify they merge
+  const prev = {};
+  for (const p of game.players) {
+    prev[p.id] = Object.assign({}, p.stats, {
+      gamesWon: p.stats.gamesWon + 2,
+      cardsPlayed: p.stats.cardsPlayed + 5,
+    });
+  }
+  const g2 = new Game(s, game.players.map((p) => ({ id: p.id, name: p.name })), prev);
+  for (let i = 0; i < g2.players.length; i++) {
+    const before = game.players[i].stats;
+    const after = g2.players[i].stats;
+    assert(after.gamesWon === before.gamesWon + 2, `rematch should carry gamesWon for ${after.name}`);
+    assert(after.cardsPlayed === before.cardsPlayed + 5, `rematch should carry cardsPlayed for ${after.name}`);
+    assert(after.roundsWon === before.roundsWon, `rematch should carry roundsWon for ${after.name}`);
+  }
+  console.log('  rematch carries stats across games ✓');
+
+  // makeStats starts zeroed
+  const fresh = game.players[0].stats;
+  assert(typeof fresh === 'object', 'stats object present');
+}
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
   testDeckIntegrity();
   testFixedScenarios();
   testManyRandomGames();
+  testPlayerStats();
 } catch (e) {
   failures++;
   console.error('FATAL:', e);

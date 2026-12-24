@@ -102,6 +102,7 @@ function handleGameAction(room, player, msg) {
       else throw new errG('Unknown chooser.');
       break;
     case 'nextRound':
+      if (player.id !== room.hostId) throw new errG('Only the host can start the next round.');
       game.nextRound();
       break;
     default:
@@ -248,6 +249,7 @@ wss.on('connection', (ws) => {
           if (error) return sendErr(ws, error);
           if (player.id !== room.hostId) return sendErr(ws, 'Only the host can start a rematch.');
           if (!room.game) return sendErr(ws, 'No game to rematch.');
+          room.saveStats();
           room.game = null;
           room.stopTick();
           broadcastLobby(room);
