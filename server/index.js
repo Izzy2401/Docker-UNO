@@ -1,0 +1,337 @@
+'use strict';
+/*
+ * HTTP + WebSocket server — serves the web client and routes room actions.
+ */
+
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { WebSocketServer } = require('ws');
+const { RoomManager } = require('./rooms');
+const { validateSettings, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS, COSMETIC_PACKS } = require('./game/packs');
+const { GOD_NAMES } = require('./game/engine');
+
+const PORT = parseInt(process.env.PORT, 10) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', index: 'index.html' }));
+
+// metadata endpoint for the client (packs & rules catalogue)
+app.get('/api/meta', (_req, res) => {
+  res.json({
+    houseRules: HOUSE_RULES,
+    packs: PACKS,
+    deckPacks: DECK_PACKS,
+    additivePacks: ADDITIVE_PACKS,
+    cosmeticPacks: COSMETIC_PACKS,
+    gods: GOD_NAMES,
+    version: require('../package.json').version,
+  });
+});
+
+app.get('/healthz', (_req, res) => res.json({ ok: true }));
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+const manager = new RoomManager();
+
+function send(ws, obj) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+function sendErr(ws, message) {
+  send(ws, { t: 'error', message });
+}
+
+/** Resolve {code, token} → {room, player} */
+function joinContext(msg) {
+  const room = manager.get(msg.code);
+  if (!room) return { error: 'Room not found. Check the code.' };
+  const player = msg.token ? room.findByToken(msg.token) : null;
+  if (!player) return { error: 'Session expired for this room — join again.' };
+  return { room, player };
+}
+
+function broadcastLobby(room) {
+  const state = room.lobbyState();
+  for (const p of room.players) send(p.ws, state);
+}
+
+function broadcastGameState(room) {
+  room.broadcastState();
+}
+
+function handleGameAction(room, player, msg) {
+  const game = room.game;
+  if (!game) throw new errG('No game running in this room.');
+  const seat = game.players.findIndex((p) => p.id === player.id);
+  if (seat < 0) throw new errG('You are not in this game.');
+  room.touch();
+
+  switch (msg.action) {
+    case 'play':
+      game.play(seat, msg.cardId, {
+        color: msg.color,
+        target: msg.target,
+        targets: msg.targets,
+        flex: !!msg.flex,
+      });
+      break;
+    case 'draw':
+      game.drawAction(seat);
+      break;
+    case 'pass':
+      game.passAction(seat);
+      break;
+    case 'uno':
+      game.unoAction(seat);
+      break;
+    case 'catch':
+      game.respond(seat, 'catch');
+      break;
+    case 'respond':
+      game.respond(seat, msg.kind, { cardId: msg.cardId, color: msg.color, target: msg.target });
+      break;
+    case 'choose': // generic target chooser (7-swap / point / curse / roulette)
+      if (msg.kind === 'point') game.respond(seat, 'point', { target: msg.target });
+      else if (msg.kind === 'curse') game.respond(seat, msg.mode === 'discard' ? 'discard' : 'draw', { cardId: msg.cardId });
+      else if (msg.kind === 'roulette') game.respond(seat, 'roulette', { color: msg.color });
+      else if (msg.kind === 'swap7') game.respond(seat, 'swap7', { target: msg.target });
+      else throw new errG('Unknown chooser.');
+      break;
+    case 'nextRound':
+      game.nextRound();
+      break;
+    default:
+      throw new errG('Unknown action.');
+  }
+}
+
+function errG(msg) {
+  const e = new Error(msg);
+  e.game = true;
+  return e;
+}
+
+wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.ctx = null; // {code, playerId, token}
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch (_) {
+      return sendErr(ws, 'Bad message.');
+    }
+    try {
+      switch (msg.t) {
+        case 'create': {
+          const settings = validateSettings(msg.settings);
+          const room = manager.create(settings);
+          const player = room.addPlayer(msg.name, ws);
+          ws.ctx = { code: room.code, playerId: player.id, token: player.token };
+          send(ws, {
+            t: 'joined',
+            code: room.code,
+            token: player.token,
+            playerId: player.id,
+            name: player.name,
+            hostId: room.hostId,
+          });
+          broadcastLobby(room);
+          break;
+        }
+
+        case 'join': {
+          const room = manager.get(msg.code);
+          if (!room) return sendErr(ws, 'Room not found. Check the code.');
+          if (room.game && room.game.phase === 'playing') {
+            // allow rejoin with token only
+            const existing = msg.token ? room.findByToken(msg.token) : null;
+            if (!existing) return sendErr(ws, 'That game has already started.');
+          }
+          let player = msg.token ? room.findByToken(msg.token) : null;
+          if (!player) {
+            if (room.players.length >= 10) return sendErr(ws, 'Room is full (10 players max).');
+            player = room.addPlayer(msg.name, ws);
+          } else {
+            player.ws = ws;
+            player.connected = true;
+            if (room.game) {
+              const gp = room.game.players.find((g) => g.id === player.id);
+              if (gp) gp.connected = true;
+            }
+          }
+          ws.ctx = { code: room.code, playerId: player.id, token: player.token };
+          room.touch();
+          send(ws, {
+            t: 'joined',
+            code: room.code,
+            token: player.token,
+            playerId: player.id,
+            name: player.name,
+            hostId: room.hostId,
+          });
+          broadcastLobby(room);
+          if (room.game) broadcastGameState(room);
+          break;
+        }
+
+        case 'rejoin': {
+          const { room, player, error } = joinContext(msg);
+          if (error) return sendErr(ws, error);
+          player.ws = ws;
+          player.connected = true;
+          if (room.game) {
+            const gp = room.game.players.find((g) => g.id === player.id);
+            if (gp) gp.connected = true;
+          }
+          ws.ctx = { code: room.code, playerId: player.id, token: player.token };
+          room.touch();
+          send(ws, {
+            t: 'joined',
+            code: room.code,
+            token: player.token,
+            playerId: player.id,
+            name: player.name,
+            hostId: room.hostId,
+          });
+          // always refresh lobby (settings/host) then game state if running
+          broadcastLobby(room);
+          if (room.game) send(ws, { t: 'state', state: room.game.snapshotFor(player.id) });
+          break;
+        }
+
+        case 'settings': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          if (player.id !== room.hostId) return sendErr(ws, 'Only the host can change settings.');
+          if (room.game) return sendErr(ws, 'Finish or reset the game first.');
+          room.updateSettings(msg.settings);
+          broadcastLobby(room);
+          break;
+        }
+
+        case 'start': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          if (player.id !== room.hostId) return sendErr(ws, 'Only the host can start the game.');
+          if (room.game) return sendErr(ws, 'A game is already running.');
+          if (room.players.length < 2) return sendErr(ws, 'Need at least 2 players.');
+          if (room.settings.mode === 'teams' && room.players.length % 2 !== 0) {
+            return sendErr(ws, 'Teams mode needs an even number of players (2v2, 3v3…).');
+          }
+          if (!room.startGame()) return sendErr(ws, 'Could not start the game.');
+          broadcastLobby(room);
+          broadcastGameState(room);
+          break;
+        }
+
+        case 'action': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          handleGameAction(room, player, msg);
+          broadcastGameState(room);
+          // lobby may have changed (nextRound from roundEnd stays in game)
+          if (!room.game || room.game.phase === 'roundEnd' || room.game.phase === 'gameEnd') {
+            // game still exists; state carries results
+          }
+          break;
+        }
+
+        case 'rematch': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          if (player.id !== room.hostId) return sendErr(ws, 'Only the host can start a rematch.');
+          if (!room.game) return sendErr(ws, 'No game to rematch.');
+          room.game = null;
+          room.stopTick();
+          broadcastLobby(room);
+          break;
+        }
+
+        case 'chat': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          const text = String(msg.text || '').slice(0, 200).trim();
+          if (!text) return;
+          room.pushChat(player.name, text);
+          for (const p of room.players) send(p.ws, { t: 'chat', room: room.code, line: room.chat[room.chat.length - 1] });
+          break;
+        }
+
+        case 'leave': {
+          const { room, player } = joinContext(ws.ctx || msg);
+          if (!room) break;
+          room.removePlayer(player.id);
+          ws.ctx = null;
+          send(ws, { t: 'left' });
+          if (room.players.length === 0) manager.delete(room.code);
+          else broadcastLobby(room);
+          break;
+        }
+
+        case 'ping':
+          send(ws, { t: 'pong', now: Date.now() });
+          break;
+
+        default:
+          sendErr(ws, 'Unknown message type.');
+      }
+    } catch (e) {
+      if (e.game) sendErr(ws, e.message);
+      else {
+        console.error('handler error:', e);
+        sendErr(ws, 'Server error.');
+      }
+      // state may have partially changed — resync
+      try {
+        if (ws.ctx && ws.ctx.code) {
+          const room = manager.get(ws.ctx.code);
+          if (room && room.game) broadcastGameState(room);
+        }
+      } catch (_) { /* noop */ }
+    }
+  });
+
+  ws.on('close', () => {
+    const ctx = ws.ctx;
+    if (!ctx) return;
+    const room = manager.get(ctx.code);
+    if (!room) return;
+    const player = room.findById(ctx.playerId);
+    if (player && player.ws === ws) {
+      player.connected = false;
+      player.ws = null;
+      if (room.game) {
+        const gp = room.game.players.find((g) => g.id === player.id);
+        if (gp) gp.connected = false;
+      }
+      room.touch();
+      broadcastLobby(room);
+    }
+  });
+});
+
+// heartbeat: drop dead sockets
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch (_) { /* noop */ }
+  }
+}, 30000);
+if (heartbeat.unref) heartbeat.unref();
+
+server.listen(PORT, HOST, () => {
+  console.log(`Docker-UNO listening on http://${HOST}:${PORT}`);
+});
+
+process.on('SIGTERM', () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+});

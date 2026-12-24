@@ -1,0 +1,21 @@
+services:
+  uno:
+    build: .
+    image: docker-uno:latest
+    container_name: docker-uno
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - MAX_ROOMS=200
+    restart: unless-stopped
+    volumes:
+      # optional: persist nothing for now; room state is in-memory
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -1,0 +1,20 @@
+{
+  "name": "docker-uno",
+  "version": "1.0.0",
+  "description": "Self-hostable multiplayer UNO with rooms, customizable house rules and DLC-style packs",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/engine.test.js",
+    "test:smoke": "node test/smoke.js",
+    "test:all": "node test/engine.test.js && node test/smoke.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
