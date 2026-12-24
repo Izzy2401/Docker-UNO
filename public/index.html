@@ -10,6 +10,9 @@
 </head>
 <body>
   <div id="app">
+    <!-- reconnect banner -->
+    <div id="reconnect-banner" class="reconnect-banner" hidden>⚡ Connection lost — reconnecting…</div>
+
     <!-- ========== HOME ========== -->
     <section id="screen-home" class="screen">
       <div class="home-bg"></div>
@@ -135,6 +138,7 @@
         <div class="logo small">DOCKER<span>UNO</span></div>
         <div class="room-code">Room <button id="game-code" class="code-chip">·····</button></div>
         <div id="game-meta" class="game-meta"></div>
+        <button id="btn-sound" class="btn ghost sound-btn" title="Toggle sound">🔊</button>
         <button id="btn-leave-game" class="btn ghost">Leave</button>
       </header>
 
@@ -144,7 +148,10 @@
 
         <!-- center -->
         <div class="center-area">
-          <div id="turn-banner" class="turn-banner"></div>
+          <div class="banner-row">
+            <div id="turn-banner" class="turn-banner"></div>
+            <div id="turn-countdown" class="turn-countdown" hidden></div>
+          </div>
           <div class="piles">
             <div class="pile draw-pile" id="draw-pile" title="Draw pile">
               <div class="card back"><span>UNO</span></div>

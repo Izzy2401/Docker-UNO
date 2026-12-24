@@ -8,7 +8,7 @@
 
 const crypto = require('crypto');
 const { Game } = require('./game/engine');
-const { validateSettings, describeSettings } = require('./game/packs');
+const { validateSettings, applyPackImplies, describeSettings } = require('./game/packs');
 
 const ROOM_TTL_MS = 1000 * 60 * 60 * 6; // empty rooms live 6h
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no confusables
@@ -22,7 +22,8 @@ function makeCode() {
 class Room {
   constructor(code, settings) {
     this.code = code;
-    this.settings = validateSettings(settings);
+    // seed pack implies on first set (prev = undefined ≠ deckPack)
+    this.settings = validateSettings(applyPackImplies(settings || {}, undefined));
     this.players = []; // {id, name, token, ws, connected, joinedAt}
     this.hostId = null;
     this.game = null;
@@ -95,19 +96,37 @@ class Room {
 
   startGame() {
     if (!this.canStart()) return false;
-    this.game = new Game(this.settings, this.players.map((p) => ({ id: p.id, name: p.name })));
+    // carry lifetime stats across rematch
+    const prevStats = this._lastStats || null;
+    this.game = new Game(
+      this.settings,
+      this.players.map((p) => ({ id: p.id, name: p.name })),
+      prevStats
+    );
+    this._lastStats = null;
     this.touch();
     this.ensureTick();
     return true;
   }
 
+  /** Snapshot current game stats so a rematch can continue them. */
+  saveStats() {
+    if (!this.game) return;
+    const map = {};
+    for (const p of this.game.players) map[p.id] = Object.assign({}, p.stats);
+    this._lastStats = map;
+  }
+
   updateSettings(patch) {
+    const prevDeck = this.settings.deckPack;
     const merged = Object.assign({}, this.settings, patch || {});
     // deep-merge rules so a partial rules patch keeps the rest
     if (patch && patch.rules) {
       merged.rules = Object.assign({}, this.settings.rules, patch.rules);
     }
-    this.settings = validateSettings(merged);
+    // Seed pack-implied defaults only when the deck pack changes —
+    // afterwards the host can toggle any rule freely.
+    this.settings = validateSettings(applyPackImplies(merged, prevDeck));
     this.touch();
     return this.settings;
   }

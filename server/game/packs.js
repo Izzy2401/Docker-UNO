@@ -102,8 +102,8 @@ const PACKS = {
     tagline: '168 cards. No survivors.',
     desc:
       'The brutal 168-card deck: coloured Draw Fours, Discard All, Wild Reverse Draw Four, Wild Draw Six/ Ten, ' +
-      'Wild Color Roulette. Auto-enables strict stacking, Draw to Match, 7-0 and the 25-card Mercy Rule. ' +
-      'Scoring plays to 1000.',
+      'Wild Color Roulette. Suggests strict stacking, Draw to Match, 7-0 and the 25-card Mercy Rule (you can ' +
+      'still customise rules after selecting it). Scoring starts at 1000.',
     source: "Based on the Show 'Em No Mercy DLC / Mattel deck",
     implies: {
       rules: { stacking: true, drawToMatch: true, sevenZero: true, noBluffing: true },
@@ -281,16 +281,30 @@ function validateSettings(raw) {
   const want = Array.isArray(raw && raw.packs) ? raw.packs : [];
   s.packs = [...new Set(want)].filter((p) => ADDITIVE_PACKS.includes(p) || COSMETIC_PACKS.includes(p));
 
-  // Pack-implied rules / settings (No Mercy)
-  const deck = PACKS[s.deckPack];
-  if (deck && deck.implies) {
-    const im = deck.implies;
-    if (im.rules) for (const [k, v] of Object.entries(im.rules)) s.rules[k] = v;
-    if (im.stackingMode) s.stackingMode = im.stackingMode;
-    if (im.targetScore && !raw?.targetScore) s.targetScore = im.targetScore;
-    if (im.mercy) s.mercy = im.mercy;
-  }
+  // Pack-implied rules are seeded only when the deck pack changes (see Room.updateSettings),
+  // never forced here — hosts may customise rules freely regardless of the selected pack.
   if (s.deckPack === 'noMercy') s.mercy = 25;
+  return s;
+}
+
+/**
+ * Seed pack-implied defaults when the deck pack changes (or on first set).
+ * Never re-applied afterwards — hosts may customise rules freely.
+ */
+function applyPackImplies(settings, prevDeckPack) {
+  const s = Object.assign({}, settings, { rules: Object.assign({}, settings.rules || {}) });
+  if (s.deckPack === prevDeckPack) return s;
+  const deck = PACKS[s.deckPack];
+  const im = deck && deck.implies;
+  if (im) {
+    if (im.rules) s.rules = Object.assign({}, s.rules, im.rules);
+    if (im.stackingMode) s.stackingMode = im.stackingMode;
+    if (im.targetScore) s.targetScore = im.targetScore;
+    if (im.mercy) s.mercy = im.mercy;
+  } else if (prevDeckPack) {
+    const prevIm = PACKS[prevDeckPack] && PACKS[prevDeckPack].implies;
+    if (prevIm && prevIm.stackingMode) s.stackingMode = 'any';
+  }
   return s;
 }
 
@@ -315,5 +329,6 @@ module.exports = {
   COSMETIC_PACKS,
   DEFAULT_SETTINGS,
   validateSettings,
+  applyPackImplies,
   describeSettings,
 };
