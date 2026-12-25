@@ -794,8 +794,11 @@ function testUnoFlow() {
     g.discard.push(stealCard(g, 'reverse', 1, 'blue'));
     g.color = 'blue';
     const yr = stealCard(g, 'reverse', seat, 'yellow');
+    const dirBefore = g.dir;
     g.play(seat, yr.id, {});
     assert(g.color === 'yellow', 'active colour follows yellow reverse');
+    assert(g.dir === -dirBefore, 'reverse flips play direction');
+    assert(g.snapshotFor(g.players[seat].id).dir === g.dir, 'snapshot exposes play direction for the ring');
     const yn = stealCard(g, 5, g.current, 'yellow');
     const bn = stealCard(g, 5, g.current, 'blue');
     assert(g.isPlayable(g.current, yn), 'yellow number playable on yellow reverse');
