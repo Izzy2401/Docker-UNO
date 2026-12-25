@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker UNO — Admin</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#14161c; color:#e8eaf0; margin:0; padding:16px; }
+  h1 { font-size:1.4rem; margin:0 0 12px; }
+  h2 { font-size:1.1rem; margin:24px 0 8px; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  input, select, button { font-size:1rem; padding:8px 10px; border-radius:8px; border:1px solid #3a3f4d; background:#1e212b; color:#e8eaf0; }
+  button { background:#2f6fed; border-color:#2f6fed; cursor:pointer; }
+  button:hover { background:#3b7bff; }
+  button.danger { background:#a33; border-color:#a33; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #2a2e3a; vertical-align:top; }
+  th { color:#9aa3b5; font-weight:600; }
+  .ip { font-family:ui-monospace, monospace; }
+  .muted { color:#9aa3b5; font-size:.85rem; }
+  .card { background:#1b1e27; border:1px solid #2a2e3a; border-radius:10px; padding:12px; margin-bottom:16px; }
+  .err { color:#ff8a8a; }
+  .ok { color:#8affa0; }
+  .scroll { overflow-x:auto; }
+</style>
+</head>
+<body>
+<h1>Docker UNO — Admin</h1>
+
+<div class="card">
+  <div class="bar">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="x-admin-token">
+    <button id="load">Load</button>
+    <span id="status" class="muted"></span>
+  </div>
+  <p class="muted">Token comes from the <code>ADMIN_TOKEN</code> env var, or from <code>data/admin-token.txt</code> on the server.</p>
+</div>
+
+<div class="card">
+  <h2>Players</h2>
+  <div class="scroll"><table id="players">
+    <thead><tr><th>Name</th><th>Games</th><th>Won</th><th>Rounds</th><th>Points</th><th>Cards played</th><th>IPs / ASN</th><th>Last seen</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <div class="bar" style="margin-top:12px">
+    <label for="merge-from">Merge</label>
+    <select id="merge-from"></select>
+    <span>→</span>
+    <select id="merge-to"></select>
+    <button id="merge" class="danger">Merge stats</button>
+    <span id="merge-status" class="muted"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Sessions (latest first)</h2>
+  <div class="scroll"><table id="sessions">
+    <thead><tr><th>Time</th><th>Event</th><th>Name</th><th>Room</th><th>IP</th><th>User agent</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = (ts) => ts ? new Date(ts).toLocaleString() : '—';
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, Object.assign({
+    headers: { 'x-admin-token': $('#token').value.trim() },
+  }, opts));
+  if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 120));
+  return res.json();
+}
+
+async function load() {
+  const st = $('#status');
+  st.textContent = 'Loading…';
+  try {
+    const [{ players }, { sessions }] = await Promise.all([
+      api('/api/admin/players'), api('/api/admin/sessions'),
+    ]);
+    const tb = $('#players tbody');
+    tb.innerHTML = players.map((p) => {
+      const s = p.stats || {};
+      const ips = (p.ips || []).map((e) =>
+        `<div class="ip">${esc(e.ip)} <span class="muted">${esc(e.asn || '…')}</span></div>`).join('') || '<span class="muted">—</span>';
+      return `<tr>
+        <td><strong>${esc(p.names && p.names[0])}</strong>${p.names && p.names.length > 1 ? `<div class="muted">aka ${esc(p.names.slice(1).join(', '))}</div>` : ''}</td>
+        <td>${p.games || 0}</td><td>${s.gamesWon || 0}</td><td>${s.roundsWon || 0}</td>
+        <td>${s.pointsScored || 0}</td><td>${s.cardsPlayed || 0}</td>
+        <td>${ips}</td><td class="muted">${fmtTime(p.lastSeen)}</td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="muted">No players yet.</td></tr>';
+
+    const opts = players.map((p) => `<option value="${esc(p.names[0])}">${esc(p.names[0])}</option>`).join('');
+    $('#merge-from').innerHTML = opts;
+    $('#merge-to').innerHTML = opts;
+
+    $('#sessions tbody').innerHTML = sessions.map((s) => `<tr>
+      <td class="muted">${fmtTime(s.ts)}</td><td>${esc(s.ev)}</td><td>${esc(s.name)}</td>
+      <td>${esc(s.room)}</td><td class="ip">${esc(s.ip || '—')}</td>
+      <td class="muted">${esc((s.ua || '').slice(0, 80))}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="muted">No sessions yet.</td></tr>';
+    st.textContent = 'Loaded ' + players.length + ' players.';
+    st.className = 'ok';
+  } catch (e) {
+    st.textContent = 'Failed: ' + e.message;
+    st.className = 'err';
+  }
+}
+
+$('#load').addEventListener('click', load);
+$('#merge').addEventListener('click', async () => {
+  const st = $('#merge-status');
+  const from = $('#merge-from').value, to = $('#merge-to').value;
+  if (!from || !to || from === to) { st.textContent = 'Pick two different players.'; st.className = 'err'; return; }
+  if (!confirm(`Merge "${from}" into "${to}"? This cannot be undone.`)) return;
+  try {
+    await api('/api/admin/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': $('#token').value.trim() },
+      body: JSON.stringify({ from, to }),
+    });
+    st.textContent = 'Merged.';
+    st.className = 'ok';
+    load();
+  } catch (e) {
+    st.textContent = 'Failed: ' + e.message;
+    st.className = 'err';
+  }
+});
+</script>
+</body>
+</html>

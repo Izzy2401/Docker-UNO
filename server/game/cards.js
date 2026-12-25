@@ -139,8 +139,13 @@ function allWildDeck() {
 /* Show 'Em No Mercy deck (168)                                        */
 /* ------------------------------------------------------------------ */
 function noMercyDeck() {
+  // Official 168-card composition: per colour 36 cards (0×2, 1–9×2,
+  // skip/reverse/draw2/discardAll ×3, draw4 ×2, skipEveryone ×2) = 144,
+  // plus 24 wilds (wildReverseDraw4 ×8, colorRoulette ×8, wildDraw6 ×4,
+  // wildDraw10 ×4).
   const deck = [];
   for (const color of COLORS) {
+    deck.push(card({ pack: 'noMercy', color, kind: 'number', value: 0 }));
     deck.push(card({ pack: 'noMercy', color, kind: 'number', value: 0 }));
     for (let n = 1; n <= 9; n++) {
       deck.push(card({ pack: 'noMercy', color, kind: 'number', value: n }));
@@ -151,11 +156,12 @@ function noMercyDeck() {
     }
     for (let i = 0; i < 3; i++) deck.push(card({ pack: 'noMercy', color, kind: 'action', value: 'discardAll' }));
     for (let i = 0; i < 2; i++) deck.push(card({ pack: 'noMercy', color, kind: 'action', value: 'draw4' }));
+    for (let i = 0; i < 2; i++) deck.push(card({ pack: 'noMercy', color, kind: 'action', value: 'skipEveryone' }));
   }
   for (let i = 0; i < 8; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'wildReverseDraw4' }));
   for (let i = 0; i < 8; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'colorRoulette' }));
-  for (let i = 0; i < 8; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'wildDraw6' }));
-  for (let i = 0; i < 8; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'wildDraw10' }));
+  for (let i = 0; i < 4; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'wildDraw6' }));
+  for (let i = 0; i < 4; i++) deck.push(card({ pack: 'noMercy', color: 'wild', kind: 'wild', value: 'wildDraw10' }));
   return deck;
 }
 

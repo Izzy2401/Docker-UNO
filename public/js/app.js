@@ -10,7 +10,7 @@
   let state = null;
   let meta = null;
   let selectedCard = null;
-  let lastLogLen = 0;
+
   let toastId = 0;
   let seenResultsKey = null;
   let prevTopId = null;        // for play animation
@@ -43,33 +43,70 @@
   function err(msg) { toast(msg, 'err'); }
 
   /* ================= sound ================= */
-  function beep(freq, dur, type = 'sine', vol = 0.12) {
+  function ac() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function beep(freq, dur, type = 'sine', vol = 0.12, delay = 0) {
     if (!soundOn) return;
     try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const c = audioCtx;
-      if (c.state === 'suspended') c.resume();
+      const c = ac();
+      const t = c.currentTime + delay;
       const o = c.createOscillator();
       const g = c.createGain();
       o.type = type;
       o.frequency.value = freq;
-      g.gain.value = vol;
-      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       o.connect(g);
       g.connect(c.destination);
-      o.start();
-      o.stop(c.currentTime + dur);
+      o.start(t);
+      o.stop(t + dur);
+    } catch (_) { /* audio unavailable */ }
+  }
+
+  // Short filtered-noise burst — the "card slap / shuffle" texture.
+  function noise(dur, vol = 0.12, freq = 1800, delay = 0) {
+    if (!soundOn) return;
+    try {
+      const c = ac();
+      const t = c.currentTime + delay;
+      const len = Math.max(1, Math.floor(c.sampleRate * dur));
+      const buf = c.createBuffer(1, len, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const f = c.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = freq;
+      f.Q.value = 0.8;
+      const g = c.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(f);
+      f.connect(g);
+      g.connect(c.destination);
+      src.start(t);
     } catch (_) { /* audio unavailable */ }
   }
 
   const sfx = {
-    draw: () => { beep(420, 0.07, 'triangle', 0.1); beep(320, 0.09, 'triangle', 0.08); },
-    play: () => { beep(520, 0.06, 'square', 0.07); beep(660, 0.08, 'triangle', 0.09); },
-    penalty: () => { beep(180, 0.2, 'sawtooth', 0.1); },
-    uno: () => { beep(660, 0.1, 'square', 0.1); setTimeout(() => beep(880, 0.14, 'square', 0.1), 90); },
-    win: () => { beep(523, 0.12, 'triangle', 0.12); setTimeout(() => beep(659, 0.12, 'triangle', 0.12), 120); setTimeout(() => beep(784, 0.2, 'triangle', 0.12), 240); },
+    draw: () => { noise(0.09, 0.14, 2400); beep(380, 0.07, 'triangle', 0.08, 0.02); },
+    play: () => { noise(0.07, 0.16, 1600); beep(540, 0.06, 'square', 0.06); beep(720, 0.09, 'triangle', 0.08, 0.04); },
+    penalty: () => { beep(160, 0.22, 'sawtooth', 0.11); beep(120, 0.26, 'sawtooth', 0.09, 0.08); noise(0.15, 0.1, 700); },
+    uno: () => { beep(660, 0.1, 'square', 0.11); beep(880, 0.16, 'square', 0.11, 0.09); beep(1100, 0.2, 'triangle', 0.09, 0.18); },
+    win: () => { [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.22, 'triangle', 0.12, i * 0.13)); },
+    round: () => { [440, 554, 659].forEach((f, i) => beep(f, 0.16, 'triangle', 0.1, i * 0.1)); },
     error: () => beep(200, 0.12, 'square', 0.07),
     turn: () => beep(740, 0.05, 'sine', 0.06),
+    jump: () => { noise(0.06, 0.14, 2600); beep(880, 0.08, 'square', 0.09, 0.03); beep(1175, 0.12, 'square', 0.09, 0.1); },
+    stack: () => { noise(0.08, 0.15, 1500); beep(330, 0.1, 'square', 0.09, 0.03); beep(495, 0.14, 'square', 0.09, 0.12); },
+    challenge: () => { beep(220, 0.14, 'sawtooth', 0.1); beep(220, 0.14, 'sawtooth', 0.1, 0.18); beep(330, 0.2, 'sawtooth', 0.1, 0.36); },
+    catch: () => { beep(990, 0.07, 'square', 0.11); beep(990, 0.07, 'square', 0.11, 0.12); },
+    shuffle: () => { noise(0.25, 0.12, 2000); noise(0.2, 0.1, 1400, 0.08); },
   };
 
   function toggleSound() {
@@ -244,12 +281,66 @@
         area.classList.add('shake');
       }
     }
-    // UNO in log
-    const newLines = (s.log || []).slice(prev.log ? prev.log.length : 0);
-    if (newLines.some((l) => /calls UNO|yells UNO/i.test(l.text))) sfx.uno();
+    // UNO calls — diff the per-player flag (the old log-regex broke once
+    // the log scrolled past its cap).
+    for (const p of s.players || []) {
+      const pp = (prev.players || []).find((q) => q.seat === p.seat);
+      if (pp && p.unoCalled && !pp.unoCalled) sfx.uno();
+      // stat-diff cues
+      if (pp && p.stats && pp.stats) {
+        if ((p.stats.jumpIns || 0) > (pp.stats.jumpIns || 0)) sfx.jump();
+        if ((p.stats.stacks || 0) > (pp.stats.stacks || 0)) sfx.stack();
+        if ((p.stats.challenges || 0) > (pp.stats.challenges || 0)) sfx.challenge();
+        if ((p.stats.catches || 0) > (pp.stats.catches || 0)) sfx.catch();
+      }
+    }
+    // jump-in window opened for me
+    if (s.jump && s.jump.forYou && !(prev.jump && prev.jump.forYou)) sfx.jump();
+    // penalty grew (stacked on me)
+    if (s.pending && s.pending.you && prev.pending && prev.pending.you &&
+        (s.pending.amount || 0) > (prev.pending.amount || 0)) sfx.stack();
     if (s.phase === 'gameEnd' && prev.phase !== 'gameEnd') sfx.win();
+    if (s.phase === 'roundEnd' && prev.phase !== 'roundEnd') sfx.round();
     // my turn starts
     if (s.you && s.current === s.you.seat && prev.current !== s.you.seat && s.phase === 'playing' && !s.pending) sfx.turn();
+  }
+
+  /* ---- draw flyers: one card-back per card drawn, per player ---- */
+  function detectDrawFlyers(prev, s) {
+    if (!prev || !s.players) return;
+    if (prev.phase !== s.phase || prev.roundNo !== s.roundNo) return; // deal/round start
+    const pile = $('#draw-pile');
+    if (!pile) return;
+    const from = pile.getBoundingClientRect();
+    if (!from.width) return;
+    for (const p of s.players) {
+      const pp = (prev.players || []).find((q) => q.seat === p.seat);
+      if (!pp) continue;
+      const grew = p.handCount - pp.handCount;
+      if (grew <= 0) continue;
+      const mine = s.you && p.seat === s.you.seat;
+      const target = mine ? $('.hand-area') : document.querySelector(`.opp[data-seat="${p.seat}"]`);
+      if (!target) continue;
+      const to = target.getBoundingClientRect();
+      const n = Math.min(grew, 6);
+      for (let i = 0; i < n; i++) {
+        const fly = document.createElement('div');
+        fly.className = 'draw-flyer';
+        document.body.appendChild(fly);
+        const fw = fly.offsetWidth || 36;
+        const fh = fly.offsetHeight || 52;
+        fly.style.left = (from.left + from.width / 2 - fw / 2) + 'px';
+        fly.style.top = (from.top + from.height / 2 - fh / 2) + 'px';
+        const dx = (to.left + to.width / 2) - (from.left + from.width / 2) + (Math.random() * 30 - 15);
+        const dy = (to.top + to.height / 2) - (from.top + from.height / 2) + (Math.random() * 20 - 10);
+        const anim = fly.animate([
+          { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+          { transform: `translate(${dx}px, ${dy}px) rotate(${(Math.random() * 40 - 20).toFixed(0)}deg) scale(0.55)`, opacity: 0.9 },
+        ], { duration: 420, delay: i * 70, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+        anim.onfinish = () => fly.remove();
+        setTimeout(() => fly.remove(), 1500);
+      }
+    }
   }
 
   /* ================= HOME ================= */
@@ -366,6 +457,9 @@
         b.textContent = 'OFF';
         li.appendChild(b);
       }
+      li.style.cursor = 'pointer';
+      li.title = p.name + ' — tap for stats';
+      li.addEventListener('click', () => openProfileModal(p.name));
       ul.appendChild(li);
     }
 
@@ -566,7 +660,6 @@
     renderTop();
     renderOpponents(prev);
     renderCenter(prev);
-    renderLogTicker();
     renderHand(prev);
     renderActionBar();
     renderAutoModals();
@@ -602,6 +695,10 @@
       const div = document.createElement('div');
       const warnUno = p.handCount === 1 && !p.mercyOut;
       div.className = 'opp' + (p.isCurrent ? ' current' : '') + (p.mercyOut ? ' eliminated' : '') + (warnUno ? ' uno-warn' : '');
+      div.dataset.seat = p.seat;
+      div.title = p.name + ' — tap for stats';
+      div.style.cursor = 'pointer';
+      div.addEventListener('click', () => openProfileModal(p.name));
       const av = document.createElement('div');
       av.className = 'avatar';
       av.style.background = p.seatColor;
@@ -804,20 +901,6 @@
       clearInterval(timerInterval);
       timerInterval = null;
     }
-  }
-
-  function renderLogTicker() {
-    const box = $('#game-log');
-    if (!state.log) return;
-    if (state.log.length === lastLogLen) return;
-    lastLogLen = state.log.length;
-    box.innerHTML = '';
-    for (const line of state.log.slice(-20)) {
-      const div = document.createElement('div');
-      div.textContent = line.text;
-      box.appendChild(div);
-    }
-    box.scrollTop = box.scrollHeight;
   }
 
   /* ---- hand: sorted by colour, grouped ---- */
@@ -1042,7 +1125,7 @@
 
   function askTargetIfNeeded(face, cardId, color, flex) {
     const v = flex && face.flex ? face.flex.value : face.value;
-    const needTarget = ['wildForcedSwap', 'typhonsTrick', 'targetedDraw2', 'targetedDraw4', 'wildRaid'].includes(v);
+    const needTarget = ['wildForcedSwap', 'typhonsTrick', 'targetedDraw2', 'targetedDraw4', 'wildTargetedDraw2', 'wildRaid'].includes(v);
     const needTargets2 = v === 'wildDrawnTogether';
     const needCoin = v === 'wild5050';
 
@@ -1098,7 +1181,7 @@
         if (skipOk) bar.appendChild(mkBtn("Skip n' Flip", '', () => toast('Tap a matching Skip or Reverse in your hand.')));
         if (deflectOk) bar.appendChild(mkBtn('Deflect!', 'success', () => toast('Tap Punching Things or Wild Blue Yonder.')));
         if (p.canPay) bar.appendChild(mkBtn(`Pay ${p.amount * 3} 💰`, '', () => send({ t: 'action', action: 'respond', kind: 'pay' })));
-        bar.appendChild(mkBtn(`Take +${p.amount != null ? p.amount : '?'}`, 'primary', () => send({ t: 'action', action: 'respond', kind: 'accept' })));
+        bar.appendChild(mkBtn(p.untilColor ? `Draw until ${p.untilColor}` : `Take +${p.amount != null ? p.amount : '?'}`, 'primary', () => send({ t: 'action', action: 'respond', kind: 'accept' })));
         if (!stackOk && !p.canChallenge && !skipOk && !deflectOk && !p.canPay) {
           // nothing interactive — auto-take countdown handled server-side
           bar.appendChild(disabledBtn('Auto-taking shortly…'));
@@ -1244,7 +1327,8 @@
   }
 
   function openTargetModal(title, multi2, onPick) {
-    const others = state.players.filter((p) => p.seat !== mySeat() && !p.mercyOut);
+    const me = mySeat();
+    const others = state.players.filter((p) => p.seat !== me && !p.mercyOut);
     const picked = [];
     openModal(`
       <h2>${esc(title)}</h2>
@@ -1398,6 +1482,66 @@
     ].filter(Boolean).join('');
   }
 
+  async function openProfileModal(name) {
+    const sess = state && state.players ? state.players.find((p) => p.name === name) : null;
+    let all = null;
+    try {
+      const res = await fetch('/api/stats?name=' + encodeURIComponent(name));
+      if (res.ok) all = await res.json();
+    } catch (_) { /* offline */ }
+
+    let favHtml = '';
+    let allChips = '';
+    if (all && all.stats) {
+      const st = all.stats;
+      const cc = st.cardCounts || {};
+      let fav = null;
+      for (const k of Object.keys(cc)) {
+        if (!fav || cc[k] > fav.n) fav = { k, n: cc[k] };
+      }
+      if (fav) favHtml = statChip('★ favourite: ' + CardArt.valueName(fav.k), fav.n);
+      allChips = [
+        statChip('games', all.games),
+        statChip('wins', st.gamesWon),
+        statChip('rounds', st.roundsWon),
+        statChip('cards', st.cardsPlayed),
+        statChip('specials', st.specialsPlayed),
+        statChip('wilds', st.wildsPlayed),
+        statChip('drawn', st.cardsDrawn),
+        statChip('UNO', st.unoCalls),
+        statChip('catches', st.catches),
+        statChip('jumps', st.jumpIns),
+        statChip('stacks', st.stacks),
+        statChip('pen cards', st.penaltyCards),
+        statChip('challenges', st.challenges),
+        statChip('ch. wins', st.challengeWins),
+        statChip('points', st.pointsScored),
+        statChip('best round', st.bestRound),
+        favHtml,
+      ].filter(Boolean).join('');
+    }
+
+    const sessChips = sess ? statsFor(sess) : '';
+    const aka = all && all.names && all.names.length > 1
+      ? `<p class="sub">also known as: ${all.names.filter((n) => n !== name).map(esc).join(', ')}</p>`
+      : '';
+    const allHtml = allChips
+      ? `<div class="stat-chips">${allChips}</div>`
+      : '<p class="sub">No all-time record yet — finish a game on this server and it will appear here.</p>';
+    const sessHtml = sessChips ? `<h3>This room</h3><div class="stat-chips">${sessChips}</div>` : '';
+
+    openModal(`
+      <h2>🃏 ${esc(name)}</h2>
+      ${aka}
+      ${sessHtml}
+      <h3 style="margin-top:.75rem">All-time</h3>
+      ${allHtml}
+      <div class="actions"><button class="btn ghost" data-close>Close</button></div>
+    `, (m) => {
+      m.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeModal; });
+    }, 'profile');
+  }
+
   function openResultsModal(isRound) {
     const r = state.results;
     if (!r) return;
@@ -1407,11 +1551,10 @@
         state.gameWinner.seat === s.seat ||
         (state.gameWinner.names && state.gameWinner.names.includes(s.name))
       )) || (isRound && s.seat === r.winner);
-      const chips = statsFor(s);
       return `<tr class="${win ? 'win' : ''}">
-        <td>${esc(s.name)}${state.settings.mode === 'teams' ? ` <span class="muted">(${s.team === 0 ? 'A' : 'B'})</span>` : ''}</td>
+        <td class="res-name" data-name="${esc(s.name)}" title="${esc(s.name)} — tap for stats">${esc(s.name)}${state.settings.mode === 'teams' ? ` <span class="muted">(${s.team === 0 ? 'A' : 'B'})</span>` : ''}</td>
         <td class="pts">${s.score}</td>
-      </tr>${chips ? `<tr class="stat-row"><td colspan="2">${chips}</td></tr>` : ''}`;
+      </tr>`;
     }).join('');
 
     const winnerLine = isRound
@@ -1441,7 +1584,7 @@
         <tbody>${rows}</tbody>
       </table>
       ${breakdown}
-      <p class="sub" style="margin-top:.75rem">First to ${r.target} wins.${isRound && !host ? ' Only the host advances.' : ''}</p>
+      <p class="sub" style="margin-top:.75rem">First to ${r.target} wins.${isRound && !host ? ' Only the host advances.' : ''} Tap a player’s name for their stats.</p>
       <div class="actions">
         <button class="btn ghost" data-close>Close</button>
         ${nextBtn}
@@ -1449,6 +1592,10 @@
       </div>
     `, (m) => {
       m.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeModal; });
+      m.querySelectorAll('.res-name').forEach((td) => {
+        td.style.cursor = 'pointer';
+        td.addEventListener('click', () => openProfileModal(td.dataset.name));
+      });
       const next = m.querySelector('[data-next]');
       if (next) next.onclick = () => {
         closeModal();

@@ -8,6 +8,7 @@ const http = require('http');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./rooms');
+const store = require('./store');
 const { validateSettings, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS, COSMETIC_PACKS } = require('./game/packs');
 const { GOD_NAMES } = require('./game/engine');
 
@@ -16,6 +17,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 const app = express();
 app.disable('x-powered-by');
+app.use(express.json({ limit: '16kb' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', index: 'index.html' }));
 
 // metadata endpoint for the client (packs & rules catalogue)
@@ -32,6 +34,52 @@ app.get('/api/meta', (_req, res) => {
 });
 
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
+
+// public all-time stats for one player (no IPs / UAs ever leave the server)
+app.get('/api/stats', (req, res) => {
+  const name = String(req.query.name || '');
+  const rec = store.getPlayer(name);
+  if (!rec) return res.status(404).json({ error: 'No record for that name yet.' });
+  const { ips, uas, ...pub } = rec;
+  res.json(pub);
+});
+
+// ---- admin (token via x-admin-token header; env ADMIN_TOKEN or data/admin-token.txt) ----
+function requireAdmin(req, res, next) {
+  if (store.checkAdminToken(req.get('x-admin-token'))) return next();
+  res.status(401).json({ error: 'Admin token required.' });
+}
+
+app.get('/admin', requireAdmin, (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
+});
+
+app.get('/api/admin/players', requireAdmin, (_req, res) => {
+  res.json(store.listPlayers());
+});
+
+app.get('/api/admin/sessions', requireAdmin, (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 500, 1), 5000);
+  res.json(store.readSessions(limit));
+});
+
+app.post('/api/admin/merge', requireAdmin, (req, res) => {
+  const { from, to } = req.body || {};
+  const merged = store.mergePlayers(from, to);
+  if (!merged) return res.status(400).json({ error: 'Could not merge — both players must exist and differ.' });
+  res.json(merged);
+});
+
+/** Client IP/UA from the upgrade request (proxy header only if TRUST_PROXY=1). */
+function clientInfo(req) {
+  let ip = (req.socket && req.socket.remoteAddress) || '';
+  if (process.env.TRUST_PROXY === '1') {
+    const xff = req.headers['x-forwarded-for'];
+    if (xff) ip = String(xff).split(',')[0].trim();
+  }
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  return { ip, ua: String(req.headers['user-agent'] || '').slice(0, 200) };
+}
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
@@ -116,10 +164,11 @@ function errG(msg) {
   return e;
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.ctx = null; // {code, playerId, token}
+  ws.clientInfo = clientInfo(req);
 
   ws.on('message', (raw) => {
     let msg;
@@ -133,7 +182,8 @@ wss.on('connection', (ws) => {
         case 'create': {
           const settings = validateSettings(msg.settings);
           const room = manager.create(settings);
-          const player = room.addPlayer(msg.name, ws);
+          const player = room.addPlayer(msg.name, ws, ws.clientInfo);
+          store.logSession({ ev: 'create', name: player.name, room: room.code, pid: player.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
           ws.ctx = { code: room.code, playerId: player.id, token: player.token };
           send(ws, {
             t: 'joined',
@@ -158,10 +208,15 @@ wss.on('connection', (ws) => {
           let player = msg.token ? room.findByToken(msg.token) : null;
           if (!player) {
             if (room.players.length >= 10) return sendErr(ws, 'Room is full (10 players max).');
-            player = room.addPlayer(msg.name, ws);
+            player = room.addPlayer(msg.name, ws, ws.clientInfo);
+            store.logSession({ ev: 'join', name: player.name, room: room.code, pid: player.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
           } else {
             player.ws = ws;
             player.connected = true;
+            player.ip = ws.clientInfo.ip;
+            player.ua = ws.clientInfo.ua;
+            store.flushStats(player.name, null, { ip: player.ip, ua: player.ua });
+            store.logSession({ ev: 'rejoin', name: player.name, room: room.code, pid: player.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
             if (room.game) {
               const gp = room.game.players.find((g) => g.id === player.id);
               if (gp) gp.connected = true;
@@ -187,6 +242,10 @@ wss.on('connection', (ws) => {
           if (error) return sendErr(ws, error);
           player.ws = ws;
           player.connected = true;
+          player.ip = ws.clientInfo.ip;
+          player.ua = ws.clientInfo.ua;
+          store.flushStats(player.name, null, { ip: player.ip, ua: player.ua });
+          store.logSession({ ev: 'rejoin', name: player.name, room: room.code, pid: player.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
           if (room.game) {
             const gp = room.game.players.find((g) => g.id === player.id);
             if (gp) gp.connected = true;
@@ -249,6 +308,7 @@ wss.on('connection', (ws) => {
           if (error) return sendErr(ws, error);
           if (player.id !== room.hostId) return sendErr(ws, 'Only the host can start a rematch.');
           if (!room.game) return sendErr(ws, 'No game to rematch.');
+          room.flushStats();
           room.saveStats();
           room.game = null;
           room.stopTick();
@@ -332,6 +392,9 @@ if (heartbeat.unref) heartbeat.unref();
 server.listen(PORT, HOST, () => {
   console.log(`Docker-UNO listening on http://${HOST}:${PORT}`);
 });
+
+// generate/persist the admin token up front so /admin can be bootstrapped
+store.getAdminToken();
 
 process.on('SIGTERM', () => {
   server.close(() => process.exit(0));

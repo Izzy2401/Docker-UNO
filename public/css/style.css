@@ -249,7 +249,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   border: 1.5px solid transparent;
   border-radius: 12px; padding: .4rem .6rem;
   display: flex; align-items: center; gap: .5rem;
-  min-width: 110px; max-width: 180px;
+  min-width: 130px; max-width: 210px;
   transition: border-color .2s, box-shadow .2s, transform .2s;
   position: relative;
 }
@@ -258,8 +258,9 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .opp .osub { font-size: .80rem; color: var(--muted); display: flex; gap: .4rem; align-items: center; }
 .opp .mini-hand { display: flex; }
 .opp .mini-card {
-  width: 14px; height: 20px; border-radius: 3px; background: #c0392b;
-  border: 1px solid rgba(0,0,0,.4); margin-left: -6px;
+  width: clamp(16px, 2vw, 26px); height: calc(clamp(16px, 2vw, 26px) * 1.45);
+  border-radius: 3px; background: #c0392b;
+  border: 1px solid rgba(0,0,0,.4); margin-left: -8px;
   box-shadow: 1px 1px 2px rgba(0,0,0,.4);
 }
 .opp .mini-card:first-child { margin-left: 0; }
@@ -299,17 +300,6 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   background: var(--red); z-index: 3; transition: background .2s;
 }
 .table-status { font-size: .92rem; color: rgba(255,255,255,.65); text-align: center; min-height: 1.2em; }
-
-.game-log {
-  position: absolute; left: .6rem; top: 3.4rem; width: min(260px, 30vw);
-  max-height: 40%; overflow-y: auto; z-index: 3;
-  font-size: .84rem; line-height: 1.4; color: rgba(255,255,255,.55);
-  background: rgba(0,0,0,.28); border-radius: 10px; padding: .5rem .6rem;
-  pointer-events: none; mask-image: linear-gradient(to bottom, black 60%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, black 60%, transparent);
-  display: none;
-}
-@media (min-width: 760px) { .game-log { display: block; } }
 
 /* ---------- hand ---------- */
 .hand-area {
@@ -490,11 +480,8 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .results-table td { padding: .5rem .4rem; border-bottom: 1px solid rgba(45, 58, 92, .5); }
 .results-table tr.win td { color: var(--accent2); font-weight: 700; }
 .results-table .pts { text-align: right; font-variant-numeric: tabular-nums; }
-.results-table tr.stat-row td {
-  padding-top: 0;
-  border-bottom: 1px solid rgba(45, 58, 92, .5);
-  padding-bottom: .55rem;
-}
+.results-table .res-name:hover { text-decoration: underline; }
+.stat-chips { line-height: 1.9; }
 .stat-chip {
   display: inline-block;
   background: rgba(45, 58, 92, .35);
@@ -523,7 +510,6 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   .lobby-grid { grid-template-columns: 1fr; overflow-y: auto; }
   .players-panel { min-height: 200px; }
   .settings-panel { overflow: visible; }
-  .game-log { display: none; }
 }
 
 @media (max-width: 480px) {
@@ -538,8 +524,12 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 }
 
 @media (min-width: 1100px) {
-  :root { --card-w: 82px; }
+  :root { --card-w: clamp(96px, min(11vw, 17vh), 132px); }
   .opponents { gap: .8rem; }
+}
+
+@media (min-width: 1600px) {
+  :root { --card-w: clamp(110px, min(12vw, 20vh), 150px); }
 }
 
 /* landscape phones */
@@ -547,7 +537,6 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   :root { --card-w: clamp(48px, 11vh, 68px); }
   .opponents { padding-top: .25rem; }
   .hand { min-height: calc(var(--card-h) + 8px); }
-  .game-log { display: none; }
   .center-area { gap: .25rem; }
 }
 
@@ -612,6 +601,18 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   100% { transform: none; opacity: 1; }
 }
 .hand .card.anim-draw { animation: draw-fly .35s ease-out; }
+
+/* card backs that fly from the draw pile to whoever just drew */
+.draw-flyer {
+  position: fixed; width: calc(var(--card-w) * .5); height: calc(var(--card-h) * .5);
+  border-radius: 6px; z-index: 300; pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, rgba(255,255,255,.16) 0%, transparent 60%),
+    repeating-linear-gradient(45deg, #7b1e26 0 6px, #92252f 6px 12px);
+  border: 2px solid rgba(255,255,255,.85);
+  box-shadow: 0 6px 16px rgba(0,0,0,.5);
+  will-change: transform, opacity;
+}
 
 @keyframes shake {
   0%, 100% { transform: translateX(0); }

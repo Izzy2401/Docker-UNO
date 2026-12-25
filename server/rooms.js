@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const { Game } = require('./game/engine');
 const { validateSettings, applyPackImplies, describeSettings } = require('./game/packs');
+const store = require('./store');
 
 const ROOM_TTL_MS = 1000 * 60 * 60 * 6; // empty rooms live 6h
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no confusables
@@ -37,7 +38,7 @@ class Room {
     this.lastActivity = Date.now();
   }
 
-  addPlayer(name, ws) {
+  addPlayer(name, ws, meta) {
     const id = crypto.randomUUID();
     const token = crypto.randomBytes(16).toString('hex');
     const p = {
@@ -47,9 +48,14 @@ class Room {
       ws,
       connected: true,
       joinedAt: Date.now(),
+      ip: meta && meta.ip ? meta.ip : null,
+      ua: meta && meta.ua ? meta.ua : null,
     };
     this.players.push(p);
     if (!this.hostId) this.hostId = id;
+    if (p.ip || p.ua) {
+      try { store.flushStats(p.name, null, { ip: p.ip, ua: p.ua }); } catch (_) { /* noop */ }
+    }
     this.touch();
     return p;
   }
@@ -104,9 +110,60 @@ class Room {
       prevStats
     );
     this._lastStats = null;
+    // persistence baseline: stats already flushed for the seeded totals
+    this._persisted = {};
+    if (prevStats) {
+      for (const pid of Object.keys(prevStats)) {
+        this._persisted[pid] = JSON.parse(JSON.stringify(prevStats[pid]));
+      }
+    }
+    this._finished = false;
     this.touch();
     this.ensureTick();
     return true;
+  }
+
+  /**
+   * Flush the delta between current in-game stats and the last persisted
+   * snapshot into the persistent store. A finished game counts once.
+   */
+  flushStats() {
+    if (!this.game) return;
+    try {
+      this._persisted = this._persisted || {};
+      const finished = this.game.phase === 'gameEnd';
+      for (const gp of this.game.players) {
+        const base = this._persisted[gp.id] || null;
+        const cur = gp.stats || {};
+        const delta = {};
+        for (const k of Object.keys(cur)) {
+          if (k === 'cardCounts') continue;
+          const d = (cur[k] || 0) - (base ? (base[k] || 0) : 0);
+          if (d) delta[k] = d;
+        }
+        if (cur.cardCounts) {
+          const cc = {};
+          for (const v of Object.keys(cur.cardCounts)) {
+            const d = cur.cardCounts[v] - (base && base.cardCounts ? (base.cardCounts[v] || 0) : 0);
+            if (d) cc[v] = d;
+          }
+          if (Object.keys(cc).length) delta.cardCounts = cc;
+        }
+        const rp = this.players.find((p) => p.id === gp.id);
+        const meta = {
+          ip: rp ? rp.ip : null,
+          ua: rp ? rp.ua : null,
+          games: finished && !this._finished ? 1 : 0,
+        };
+        if (Object.keys(delta).length || meta.games || meta.ip || meta.ua) {
+          store.flushStats(gp.name, delta, meta);
+        }
+        this._persisted[gp.id] = JSON.parse(JSON.stringify(cur));
+      }
+      if (finished) this._finished = true;
+    } catch (e) {
+      console.error(`[room ${this.code}] stats flush failed:`, e.message);
+    }
   }
 
   /** Snapshot current game stats so a rematch can continue them. */
@@ -140,6 +197,7 @@ class Room {
           if (changed) this.broadcastState();
           // stop ticking when game over & idle
           if (this.game.phase === 'gameEnd') {
+            this.flushStats();
             clearInterval(this.tickTimer);
             this.tickTimer = null;
           }
@@ -200,6 +258,7 @@ class Room {
   }
 
   destroy() {
+    this.flushStats();
     this.stopTick();
     for (const p of this.players) {
       try { if (p.ws) p.ws.close(); } catch (_) { /* noop */ }

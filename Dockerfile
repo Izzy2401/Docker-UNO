@@ -14,6 +14,10 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     MAX_ROOMS=200
 
+# persistent stats store dir (docker-compose bind-mounts ./data here;
+# the host dir must be writable by the node user — chown it if needed)
+RUN mkdir -p /app/data && chown node:node /app/data
+
 EXPOSE 3000
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

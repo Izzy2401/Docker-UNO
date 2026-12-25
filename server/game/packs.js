@@ -35,7 +35,12 @@ const HOUSE_RULES = [
   {
     id: 'noBluffing',
     name: 'No Bluffing',
-    desc: 'Wild Draw Four cards can be played freely — no challenge, no colour restriction.',
+    desc: 'Wild draw cards (+2/+4/+6/+10…) may be played freely — nobody can challenge you.',
+  },
+  {
+    id: 'infiniteDeck',
+    name: 'Infinite Deck',
+    desc: 'When the draw pile and discard are both empty, a fresh deck is shuffled in instead of the game stalling. (On by default.)',
   },
   {
     id: 'drawToMatch',
@@ -63,6 +68,7 @@ const DEFAULT_RULES = {
   drawToMatch: false,
   skipNFlip: false,
   drawAndPlay: false,
+  infiniteDeck: true, // decks never run dry by default
 };
 
 const PACKS = {
@@ -106,7 +112,7 @@ const PACKS = {
       'still customise rules after selecting it). Scoring starts at 1000.',
     source: "Based on the Show 'Em No Mercy DLC / Mattel deck",
     implies: {
-      rules: { stacking: true, drawToMatch: true, sevenZero: true, noBluffing: true },
+      rules: { stacking: true, drawToMatch: true, sevenZero: true },
       stackingMode: 'strict',
       mercy: 25,
       targetScore: 1000,

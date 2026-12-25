@@ -98,11 +98,10 @@ const CardArt = (() => {
     return d;
   }
 
-  function label(face) {
-    if (!face) return '';
-    if (face.kind === 'number') return `${cap(face.color)} ${face.value}`;
-    const v = face.value;
-    const nice = {
+  function valueName(v) {
+    if (v == null) return '';
+    if (/^\d+$/.test(String(v))) return String(v);
+    return {
       skip: 'Skip', reverse: 'Reverse', draw1: 'Draw One', draw2: 'Draw Two',
       draw4: 'Draw Four', draw5: 'Draw Five', wild: 'Wild',
       wildDraw2: 'Wild Draw Two', wildDraw4: 'Wild Draw Four',
@@ -124,7 +123,13 @@ const CardArt = (() => {
       experiment: 'Experiment Card', targetedDraw2: 'Wild Targeted Draw Two',
       targetedDraw4: 'Wild Targeted Draw Four', allDrawOne: 'All Draw One',
       reverseSkip: 'Reverse Skip', flexNumber: 'Flex Number',
-    }[v] || v;
+    }[v] || String(v);
+  }
+
+  function label(face) {
+    if (!face) return '';
+    if (face.kind === 'number') return `${cap(face.color)} ${face.value}`;
+    const nice = valueName(face.value);
     if (face.kind === 'wild' && face.color === 'wild') return nice;
     return `${cap(face.color)} ${nice}`;
   }
@@ -202,5 +207,5 @@ const CardArt = (() => {
     return label(face) + ' — special effect.';
   }
 
-  return { el, label, display, describe, COLORS };
+  return { el, label, display, describe, COLORS, valueName };
 })();
