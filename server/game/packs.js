@@ -268,7 +268,7 @@ const DEFAULT_SETTINGS = {
   deckPack: 'classic',
   packs: [], // additive + cosmetic pack ids
   rules: { ...DEFAULT_RULES },
-  turnTimer: 0, // seconds; 0 = off
+  turnTimer: 30, // seconds; 0 = off (idle players are auto-played)
   stackingMode: 'any', // 'any' | 'strict' (No Mercy forces 'strict')
 };
 

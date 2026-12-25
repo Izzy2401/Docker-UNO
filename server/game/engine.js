@@ -612,7 +612,7 @@ class Game {
       this.logEvent(`${p.name} FLEXES ${this.cardLabel(f)} → ${valueName(flexValue)}!`);
       this.checkFlexReset();
     } else {
-      this.logEvent(`${p.name} plays ${this.cardLabel(f)}${this.jumpWas ? '' : ''}.`);
+      this.logEvent(`${p.name} plays ${this.cardLabel(f)}${opts.color && f.kind === 'wild' ? ' — ' + colorName(opts.color) : ''}${this.jumpWas ? '' : ''}.`);
     }
 
     const basePacks = ['classic', 'flip', 'allWild', 'noMercy', 'flex'];
@@ -981,12 +981,17 @@ class Game {
           const pl = this.players[i];
           if (pl.hand.length > least) {
             const n = pl.hand.length - least;
-            const toss = [];
+            // Partial Fisher-Yates: bring n random cards to the front in
+            // O(n) - repeated splices are O(n^2) on huge hands, and the
+            // tossed pile must not be spread-pushed (argument limit).
             for (let k = 0; k < n; k++) {
-              const idx = Math.floor(Math.random() * pl.hand.length);
-              toss.push(pl.hand.splice(idx, 1)[0]);
+              const idx = k + Math.floor(Math.random() * (pl.hand.length - k));
+              const tmp = pl.hand[k];
+              pl.hand[k] = pl.hand[idx];
+              pl.hand[idx] = tmp;
             }
-            this.discard.push(...toss);
+            const toss = pl.hand.splice(0, n);
+            for (const c of toss) this.discard.push(c);
             this.logEvent(`${pl.name} dances off ${n} card${n > 1 ? 's' : ''}.`);
           }
         }
@@ -1013,7 +1018,9 @@ class Game {
         const counts = act.map((i) => this.players[i].hand.length);
         const pool = [];
         for (const i of act) {
-          pool.push(...this.players[i].hand);
+          // Loop, not spread-push: a hand past ~125k cards (reachable with
+          // Infinite Deck + draw-to-match) overflows the argument limit.
+          for (const c of this.players[i].hand) pool.push(c);
           this.players[i].hand = [];
         }
         shuffle(pool);
@@ -2219,7 +2226,7 @@ class Game {
           : null,
       canJump: !!(this.jump && this.jump.eligible.includes(vIdx)),
       pending: myPending,
-      log: this.log.slice(-40),
+      log: this.log.slice(-16),
       results: this.results,
       gameWinner: this.gameWinner,
       topCardLabel: top ? this.cardLabel(top) : null,

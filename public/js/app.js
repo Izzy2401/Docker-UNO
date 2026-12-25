@@ -706,6 +706,7 @@
     renderTop();
     renderOpponents(prev);
     renderCenter(prev);
+    renderLogTicker();
     renderHand(prev);
     renderActionBar();
     updateUnoFloat();
@@ -819,6 +820,24 @@
     }
   }
 
+  let lastLogKey = '';
+  function renderLogTicker() {
+    const box = $('#game-log');
+    if (!box || !state || !state.log) return;
+    const lastText = state.log.length ? state.log[state.log.length - 1].text : '';
+    const key = state.roundNo + ':' + state.phase + ':' + state.log.length + ':' + lastText;
+    if (key === lastLogKey) return;
+    lastLogKey = key;
+    box.innerHTML = '';
+    for (const line of state.log.slice(-5)) {
+      const div = document.createElement('div');
+      div.className = 'log-line';
+      div.textContent = line.text;
+      box.appendChild(div);
+    }
+    if (box.lastChild) box.lastChild.classList.add('log-new');
+  }
+
   function renderCenter(prev) {
     const banner = $('#turn-banner');
     const mine = isMyTurnNow() && !state.pending;
@@ -838,6 +857,9 @@
     } else if (state.jump && state.jump.forYou) {
       banner.textContent = 'JUMP-IN! Play your identical card now!';
       banner.className = 'turn-banner mine';
+    } else if (state.jump && !state.jump.forYou) {
+      banner.textContent = 'Jump-in open — identical card takes the turn!';
+      banner.className = 'turn-banner';
     } else if (mine) {
       const noPlay = state.turnState && !state.turnState.mustPlay &&
         state.you && !hasAnyPlayable();
@@ -846,7 +868,13 @@
         : 'Your turn' + (state.turnState && state.turnState.hasDrawn ? ' — play or pass' : '');
       banner.className = 'turn-banner mine';
     } else if (state.pending) {
-      banner.textContent = `Waiting for ${state.players[state.pending.seat] ? state.players[state.pending.seat].name : 'player'}…`;
+      const pp = state.pending;
+      const nm = state.players[pp.seat] ? state.players[pp.seat].name : 'Someone';
+      if (pp.type === 'draw') banner.textContent = pp.untilColor ? nm + ' must draw until ' + pp.untilColor + '…' : nm + ' faces +' + (pp.amount != null ? pp.amount : '?') + ' — deciding…';
+      else if (pp.type === 'swap7') banner.textContent = nm + ' is picking who to swap hands with…';
+      else if (pp.type === 'point') banner.textContent = 'Point Taken — everyone is pointing…';
+      else if (pp.type === 'curse') banner.textContent = nm + ' is cursed — discard or draw…';
+      else banner.textContent = 'Waiting for ' + nm + '…';
       banner.className = 'turn-banner';
     } else {
       banner.textContent = `${state.currentName}'s turn`;
