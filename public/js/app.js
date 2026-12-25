@@ -106,6 +106,7 @@
     stack: () => { noise(0.08, 0.15, 1500); beep(330, 0.1, 'square', 0.09, 0.03); beep(495, 0.14, 'square', 0.09, 0.12); },
     challenge: () => { beep(220, 0.14, 'sawtooth', 0.1); beep(220, 0.14, 'sawtooth', 0.1, 0.18); beep(330, 0.2, 'sawtooth', 0.1, 0.36); },
     catch: () => { beep(990, 0.07, 'square', 0.11); beep(990, 0.07, 'square', 0.11, 0.12); },
+    warn: () => { beep(980, 0.09, 'square', 0.11); beep(740, 0.15, 'square', 0.11, 0.1); },
     shuffle: () => { noise(0.25, 0.12, 2000); noise(0.2, 0.1, 1400, 0.08); },
   };
 
@@ -296,6 +297,10 @@
     }
     // jump-in window opened for me
     if (s.jump && s.jump.forYou && !(prev.jump && prev.jump.forYou)) sfx.jump();
+    // UNO catch window opened — warn me, or alert me to catch them
+    if (s.catchWin && (!prev.catchWin || prev.catchWin.deadline !== s.catchWin.deadline)) {
+      if (s.catchWin.you) sfx.warn(); else sfx.catch();
+    }
     // penalty grew (stacked on me)
     if (s.pending && s.pending.you && prev.pending && prev.pending.you &&
         (s.pending.amount || 0) > (prev.pending.amount || 0)) sfx.stack();
@@ -644,6 +649,19 @@
         err('You can only draw on your turn.');
       }
     };
+
+    const unoFloat = $('#btn-uno-float');
+    if (unoFloat) unoFloat.onclick = () => send({ t: 'action', action: 'uno' });
+  }
+
+  function updateUnoFloat() {
+    const btn = $('#btn-uno-float');
+    if (!btn) return;
+    const inWindow = !!(state && state.catchWin && state.catchWin.you);
+    const show = !!(state && state.you && !state.you.unoCalled &&
+      (state.you.hand.length === 2 || inWindow));
+    btn.hidden = !show;
+    btn.classList.toggle('urgent', show && inWindow);
   }
 
   function mySeat() {
@@ -662,6 +680,7 @@
     renderCenter(prev);
     renderHand(prev);
     renderActionBar();
+    updateUnoFloat();
     renderAutoModals();
     startTimerTick();
   }
@@ -781,6 +800,13 @@
     } else if (state.pending && state.pending.you) {
       banner.textContent = pendingTitle(state.pending);
       banner.className = 'turn-banner mine';
+    } else if (state.catchWin && state.catchWin.you) {
+      banner.textContent = '⚠️ You forgot to call UNO — press UNO now!';
+      banner.className = 'turn-banner mine urgent';
+    } else if (state.catchWin && state.catchWin.canCatch) {
+      const nm = state.players[state.catchWin.seat] ? state.players[state.catchWin.seat].name : 'Someone';
+      banner.textContent = '🚨 ' + nm + ' did not call UNO — CATCH them!';
+      banner.className = 'turn-banner mine urgent';
     } else if (state.jump && state.jump.forYou) {
       banner.textContent = 'JUMP-IN! Play your identical card now!';
       banner.className = 'turn-banner mine';
@@ -851,7 +877,6 @@
       case 'point': return 'POINT TAKEN — pick someone!';
       case 'curse': return "Typhon's Curse — discard or draw!";
       case 'swap7': return '7-0 — swap hands with someone!';
-      case 'catch': return p.you ? 'Call UNO!' : 'Catch them!';
       default: return '…';
     }
   }
@@ -1168,6 +1193,12 @@
       return;
     }
 
+    // UNO catch window (parallel to any pending) — always surfaced so
+    // opponents actually see the CATCH prompt.
+    if (state.catchWin && state.catchWin.canCatch) {
+      bar.appendChild(mkBtn('CATCH!', 'catch', () => send({ t: 'action', action: 'catch' })));
+    }
+
     // response pending
     if (state.pending) {
       const p = state.pending;
@@ -1185,10 +1216,6 @@
           // nothing interactive — auto-take countdown handled server-side
           bar.appendChild(disabledBtn('Auto-taking shortly…'));
         }
-      } else if (p.you && p.type === 'catch') {
-        bar.appendChild(mkBtn('UNO!', 'uno', () => send({ t: 'action', action: 'uno' })));
-      } else if (!p.you && p.type === 'catch' && p.canCatch) {
-        bar.appendChild(mkBtn('CATCH!', 'catch', () => send({ t: 'action', action: 'catch' })));
       } else if (p.type === 'point') {
         bar.appendChild(mkBtn('Point at someone →', 'primary', () => openPointModal(state.top)));
       } else if (p.you && p.type === 'curse') {
@@ -1217,11 +1244,6 @@
       return;
     }
 
-    // UNO button — only when relevant (1 or 2 cards, not yet called)
-    if (state.you.hand.length <= 2 && !state.you.unoCalled) {
-      bar.appendChild(mkBtn('UNO!', 'uno', () => send({ t: 'action', action: 'uno' })));
-    }
-
     const st = state.turnState;
     if (st && st.hasDrawn) {
       if (st.mayPass) bar.appendChild(mkBtn('Pass', '', () => send({ t: 'action', action: 'pass' })));
@@ -1238,12 +1260,6 @@
       bar.appendChild(mkBtn(noPlayable ? 'Draw (no match)' : 'Draw', 'primary', () => send({ t: 'action', action: 'draw' })));
     }
 
-    if (state.catchWin && state.catchWin.canCatch) {
-      bar.appendChild(mkBtn('CATCH!', 'catch', () => send({ t: 'action', action: 'catch' })));
-    }
-    if (state.catchWin && state.catchWin.you) {
-      bar.appendChild(mkBtn('UNO!', 'uno', () => send({ t: 'action', action: 'uno' })));
-    }
   }
 
   function isHostInGame() {

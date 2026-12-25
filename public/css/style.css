@@ -286,6 +286,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   max-width: 92%; text-align: center;
 }
 .turn-banner.mine { background: rgba(255, 165, 2, .2); border-color: rgba(255,165,2,.5); color: #ffd97a; }
+.turn-banner.urgent { background: rgba(255,71,87,.35); border-color: var(--accent); color: #ffd7da; animation: uno-warn-pulse 1s ease-in-out infinite; }
 .piles { display: flex; gap: clamp(1rem, 5vw, 2.5rem); align-items: center; }
 .pile { position: relative; }
 .pile-count {
@@ -643,6 +644,21 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 /* bigger action buttons on touch */
 .action-bar .btn { min-height: 44px; padding: .6rem 1.15rem; font-size: 1.02rem; }
 .btn.uno, .btn.catch { min-height: 48px; font-size: 1.05rem; }
+
+/* floating UNO button: pre-arm at 2 cards, save during catch window */
+.btn.uno-float {
+  position: fixed; right: 14px; z-index: 120;
+  bottom: calc(var(--card-h) + 118px + var(--safe-b));
+  font-size: 1.3rem; font-weight: 900; letter-spacing: .02em;
+  padding: .75rem 1.4rem; border-radius: 999px;
+  background: linear-gradient(180deg, #ff5b6a, #e74c3c); color: #fff;
+  border: 2px solid rgba(255,255,255,.7);
+  box-shadow: 0 8px 22px rgba(0,0,0,.5);
+  animation: uno-warn-pulse 1.1s ease-in-out infinite;
+}
+.btn.uno-float[hidden] { display: none !important; }
+.btn.uno-float.urgent { animation: uno-float-throb .45s ease-in-out infinite; }
+@keyframes uno-float-throb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @media (max-width: 480px) {
   .action-bar .btn { padding: .65rem .9rem; }
 }
