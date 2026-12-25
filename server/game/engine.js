@@ -689,7 +689,7 @@ class Game {
 
     // jump-in window
     if (!this.turnState && this.settings.rules.jumpIn && p.hand.length > 0) {
-      const eligible = this.jumpEligible(seat);
+      const eligible = this.jumpEligible();
       if (eligible.length) {
         this.jump = { at: Date.now() + JUMP_MS, eligible };
         this.turnAt = 0;
@@ -706,14 +706,17 @@ class Game {
     else this.turnAt = 0;
   }
 
-  jumpEligible(exclude) {
+  jumpEligible() {
     if (!this.settings.rules.jumpIn) return [];
     const top = this.topFace();
     if (!top || top.kind === 'wild' || top.color === 'wild') return [];
     return this.players
       .map((_, i) => i)
       .filter((i) => {
-        if (i === exclude || this.players[i].mercyOut) return false;
+        // No exclusion for the player who just played: holding an
+        // identical duplicate lets them jump-in on their own card
+        // and chain-play it (two blue 5s in a row).
+        if (this.players[i].mercyOut) return false;
         return this.players[i].hand.some((c) => {
           const f = this.face(c);
           return f.color === top.color && f.value === top.value && f.kind === top.kind;

@@ -108,11 +108,11 @@ const PACKS = {
     tagline: '168 cards. No survivors.',
     desc:
       'The brutal 168-card deck: coloured Draw Fours, Discard All, Wild Reverse Draw Four, Wild Draw Six/ Ten, ' +
-      'Wild Color Roulette. Suggests strict stacking, Draw to Match, 7-0 and the 25-card Mercy Rule (you can ' +
+      'Wild Color Roulette. Suggests strict stacking, Draw to Match, 7-0, Jump-In and the 25-card Mercy Rule (you can ' +
       'still customise rules after selecting it). Scoring starts at 1000.',
     source: "Based on the Show 'Em No Mercy DLC / Mattel deck",
     implies: {
-      rules: { stacking: true, drawToMatch: true, sevenZero: true },
+      rules: { stacking: true, drawToMatch: true, sevenZero: true, jumpIn: true },
       stackingMode: 'strict',
       mercy: 25,
       targetScore: 1000,

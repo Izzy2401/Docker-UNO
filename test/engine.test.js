@@ -818,6 +818,69 @@ function testUnoFlow() {
   console.log('  ✓');
 }
 
+
+function testJumpChain() {
+  console.log('• jump-in chain (identical duplicates)');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+
+  // Two identical cards: play one on your turn, jump-in the second.
+  {
+    const g = mk(3, { rules: { jumpIn: true } });
+    const seat = g.current;
+    g.color = 'blue';
+    const five1 = stealCard(g, 5, seat, 'blue');
+    const five2 = stealCard(g, 5, seat, 'blue');
+    const red9 = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [five1, five2, red9];
+    g.play(seat, five1.id, {});
+    assert(g.jump && g.jump.eligible.includes(seat), 'just-played player eligible to jump-in duplicate');
+    let threw = false;
+    try { g.play(seat, red9.id, {}); } catch (_) { threw = true; }
+    assert(threw, 'non-identical card rejected during jump window');
+    g.play(seat, five2.id, {});
+    assert(!g.players[seat].hand.includes(five2), 'second identical card played via jump-in');
+    assert(g.players[seat].stats.jumpIns === 1, 'self jump-in counted');
+    assert(!g.jump, 'window closes when nobody else holds the card');
+    assert(g.current !== seat, 'turn advances after chain');
+  }
+
+  // Triple chain: window reopens after each jump-in play.
+  {
+    const g = mk(2, { rules: { jumpIn: true } });
+    const seat = g.current;
+    g.color = 'blue';
+    const a = stealCard(g, 5, seat, 'blue');
+    const b = stealCard(g, 5, seat, 'blue');
+    const c = stealCard(g, 5, seat, 'blue');
+    const filler = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [a, b, c, filler];
+    g.play(seat, a.id, {});
+    g.play(seat, b.id, {});
+    assert(g.jump && g.jump.eligible.includes(seat), 'window reopens for third copy');
+    g.play(seat, c.id, {});
+    assert(g.players[seat].hand.length === 1 && g.players[seat].hand.includes(filler), 'triple chain played all three');
+  }
+
+  // Jump-In off: no window, turn passes immediately.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    g.color = 'blue';
+    const a = stealCard(g, 5, seat, 'blue');
+    const b = stealCard(g, 5, seat, 'blue');
+    const filler = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [a, b, filler];
+    g.play(seat, a.id, {});
+    assert(!g.jump, 'no jump window when Jump-In is off');
+    assert(g.current !== seat, 'turn passes immediately');
+  }
+
+  console.log('  ✓');
+}
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
@@ -825,6 +888,7 @@ try {
   testLockedFixes();
   testRouletteAndAutoSwap();
   testUnoFlow();
+  testJumpChain();
   testFixedScenarios();
   testManyRandomGames();
   testPlayerStats();
