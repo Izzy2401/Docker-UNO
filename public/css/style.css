@@ -625,6 +625,14 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   will-change: transform, opacity;
 }
 
+/* own drawn cards fly face-up (flip revealed mid-flight) */
+.draw-flyer.face-flyer {
+  --card-w: 54px;
+  --card-h: calc(54px * 1.45);
+  width: 54px; height: calc(54px * 1.45);
+}
+.draw-flyer.face-flyer.revealed { background: none; border-color: transparent; box-shadow: none; }
+
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-7px); }
