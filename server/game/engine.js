@@ -636,6 +636,11 @@ class Game {
       this.color = opts.color;
     }
 
+    // A coloured card carries the active colour with it — even when
+    // played by value/symbol match onto a different colour (yellow
+    // reverse on a blue reverse makes yellow the active colour).
+    if (!useFlex && f.color !== 'wild') this.color = f.color;
+
     this.applyEffect(seat, f, opts, flexValue, card);
 
     // UNO check

@@ -786,6 +786,35 @@ function testUnoFlow() {
     assert(g.players[seat].unoCalled === false, 'arm expires after drawing back to 6');
   }
 
+  // Active colour follows the top card: a coloured card played by
+  // value/symbol match onto another colour moves the active colour.
+  {
+    const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    g.discard.push(stealCard(g, 'reverse', 1, 'blue'));
+    g.color = 'blue';
+    const yr = stealCard(g, 'reverse', seat, 'yellow');
+    g.play(seat, yr.id, {});
+    assert(g.color === 'yellow', 'active colour follows yellow reverse');
+    const yn = stealCard(g, 5, g.current, 'yellow');
+    const bn = stealCard(g, 5, g.current, 'blue');
+    assert(g.isPlayable(g.current, yn), 'yellow number playable on yellow reverse');
+    assert(!g.isPlayable(g.current, bn), 'blue number NOT playable on yellow reverse');
+  }
+  {
+    const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    g.discard.push(stealCard(g, 9, 1, 'green'));
+    g.color = 'green';
+    const r9 = stealCard(g, 9, seat, 'red');
+    g.play(seat, r9.id, {});
+    assert(g.color === 'red', 'active colour follows red 9');
+    const r3 = stealCard(g, 3, g.current, 'red');
+    const gd = stealCard(g, 'draw2', g.current, 'green');
+    assert(g.isPlayable(g.current, r3), 'red playable on red 9');
+    assert(!g.isPlayable(g.current, gd), 'green draw2 NOT playable on red 9');
+  }
+
   console.log('  ✓');
 }
 

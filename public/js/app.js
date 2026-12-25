@@ -311,6 +311,8 @@
   }
 
   /* ---- draw flyers: one card-back per card drawn, per player ---- */
+  /* ---- draw flyers: cards visibly fly from the draw pile to whoever drew.
+         Your own cards land face-up; opponents show card backs. ---- */
   function detectDrawFlyers(prev, s) {
     if (!prev || !s.players) return;
     if (prev.phase !== s.phase || prev.roundNo !== s.roundNo) return; // deal/round start
@@ -318,36 +320,62 @@
     if (!pile) return;
     const from = pile.getBoundingClientRect();
     if (!from.width) return;
+    const fromX = from.left + from.width / 2;
+    const fromY = from.top + from.height / 2;
+
+    function spawn(toRect, face, i) {
+      const fly = document.createElement('div');
+      fly.className = 'draw-flyer' + (face ? ' face-flyer' : '');
+      document.body.appendChild(fly);
+      const fw = fly.offsetWidth || 36;
+      const fh = fly.offsetHeight || 52;
+      fly.style.left = (fromX - fw / 2) + 'px';
+      fly.style.top = (fromY - fh / 2) + 'px';
+      const dx = (toRect.left + toRect.width / 2) - fromX + (Math.random() * 26 - 13);
+      const dy = (toRect.top + toRect.height / 2) - fromY + (Math.random() * 16 - 8);
+      const rot = Math.round(Math.random() * 36 - 18);
+      const midX = Math.round(dx * 0.5);
+      const midY = Math.round(dy * 0.5 - 65);
+      const midT = 'translate(' + midX + 'px, ' + midY + 'px) rotate(' + Math.round(rot / 2) + 'deg) scale(0.92)';
+      const endT = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) rotate(' + rot + 'deg) scale(0.55)';
+      const anim = fly.animate([
+        { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+        { transform: midT, opacity: 1, offset: 0.5 },
+        { transform: endT, opacity: 0.9 },
+      ], { duration: 560, delay: i * 60, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+      anim.onfinish = () => fly.remove();
+      setTimeout(() => fly.remove(), 2000);
+      if (face) {
+        // flip over to the real card face mid-flight
+        setTimeout(() => {
+          if (!document.body.contains(fly)) return;
+          fly.classList.add('revealed');
+          fly.innerHTML = '';
+          fly.appendChild(CardArt.el(face));
+        }, i * 60 + 250);
+      }
+    }
+
     for (const p of s.players) {
       const pp = (prev.players || []).find((q) => q.seat === p.seat);
       if (!pp) continue;
-      const grew = p.handCount - pp.handCount;
-      if (grew <= 0) continue;
       const mine = s.you && p.seat === s.you.seat;
-      const target = mine ? $('.hand-area') : document.querySelector(`.opp[data-seat="${p.seat}"]`);
+      let faces = null;
+      if (mine && prev.you && s.you) {
+        const prevIds = new Set(prev.you.hand.map((c) => c.rawId));
+        faces = s.you.hand.filter((c) => !prevIds.has(c.rawId));
+        if (!faces.length) faces = null;
+      }
+      const grew = p.handCount - pp.handCount;
+      const count = faces ? faces.length : grew;
+      if (count <= 0) continue;
+      const target = mine ? $('.hand-area') : document.querySelector('.opp[data-seat="' + p.seat + '"]');
       if (!target) continue;
       const to = target.getBoundingClientRect();
-      const n = Math.min(grew, 6);
-      for (let i = 0; i < n; i++) {
-        const fly = document.createElement('div');
-        fly.className = 'draw-flyer';
-        document.body.appendChild(fly);
-        const fw = fly.offsetWidth || 36;
-        const fh = fly.offsetHeight || 52;
-        fly.style.left = (from.left + from.width / 2 - fw / 2) + 'px';
-        fly.style.top = (from.top + from.height / 2 - fh / 2) + 'px';
-        const dx = (to.left + to.width / 2) - (from.left + from.width / 2) + (Math.random() * 30 - 15);
-        const dy = (to.top + to.height / 2) - (from.top + from.height / 2) + (Math.random() * 20 - 10);
-        const anim = fly.animate([
-          { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
-          { transform: `translate(${dx}px, ${dy}px) rotate(${(Math.random() * 40 - 20).toFixed(0)}deg) scale(0.55)`, opacity: 0.9 },
-        ], { duration: 420, delay: i * 70, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
-        anim.onfinish = () => fly.remove();
-        setTimeout(() => fly.remove(), 1500);
-      }
+      const n = Math.min(count, 8);
+      for (let i = 0; i < n; i++) spawn(to, faces ? faces[i] : null, i);
     }
   }
-
   /* ================= HOME ================= */
   function initHome() {
     const nameInput = $('#name-input');
