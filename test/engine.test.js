@@ -95,10 +95,6 @@ function playRandomGame(settings, maxActions = 3000) {
           game.respond(pend.seat, Math.random() < 0.5 ? 'draw' : 'discard', {});
           continue;
         }
-        if (pend.type === 'roulette') {
-          game.respond(pend.seat, 'roulette', { color: ['red', 'yellow', 'green', 'blue'][Math.floor(Math.random() * 4)] });
-          continue;
-        }
         if (pend.type === 'swap7') {
           const others = game.activeSeats().filter((i) => i !== pend.seat);
           if (others.length) game.respond(pend.seat, 'swap7', { target: others[0] });
@@ -455,12 +451,33 @@ function testPlayerStats() {
 }
 
 function stealCard(game, value, seat, color) {
-  const idx = game.deck.findIndex((c) => {
+  const matches = (c) => {
     const f = game.face(c);
     return f.value === value && (color == null || f.color === color);
-  });
+  };
+  // 1) anywhere in the remaining deck
+  let idx = game.deck.findIndex(matches);
+  if (idx >= 0) {
+    const [card] = game.deck.splice(idx, 1);
+    game.players[seat].hand.push(card);
+    return card;
+  }
+  // 2) dealt into another player's hand (both copies can be dealt)
+  for (let i = 0; i < game.players.length; i++) {
+    if (i === seat) continue;
+    const hand = game.players[i].hand;
+    idx = hand.findIndex(matches);
+    if (idx >= 0) {
+      const [card] = hand.splice(idx, 1);
+      game.players[seat].hand.push(card);
+      return card;
+    }
+  }
+  // 3) last resort: take any card of that value from the deck and recolour it
+  idx = game.deck.findIndex((c) => game.face(c).value === value);
   assert(idx >= 0, `deck has a ${value}${color ? ' ' + color : ''} to steal`);
   const [card] = game.deck.splice(idx, 1);
+  if (color && !card.sides) card.color = color;
   game.players[seat].hand.push(card);
   return card;
 }
@@ -590,11 +607,91 @@ function testLockedFixes() {
   console.log('  ✓');
 }
 
+
+function testRouletteAndAutoSwap() {
+  console.log('• colour roulette (official) + 7-swap auto (2p)');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+
+  // Colour Roulette: the player who plays it picks once (at play time);
+  // every other player draws until they hold that colour. No pending.
+  {
+    const g = mk(2, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    const other = 1 - seat;
+    const card = stealCard(g, 'colorRoulette', seat);
+    const before = g.players[other].hand.length;
+    const drawnBefore = g.players[other].stats.cardsDrawn;
+    g.play(seat, card.id, { color: 'red' });
+    assert(g.pending === null, 'roulette: resolves immediately, no pending');
+    assert(g.players[other].hand.length > before, 'roulette 2p: opponent drew');
+    const last = g.players[other].hand[g.players[other].hand.length - 1];
+    assert(g.face(last).color === 'red', 'roulette 2p: opponent drew until red (last=' + g.face(last).color + ')');
+    assert(g.players[other].stats.cardsDrawn > drawnBefore, 'roulette: cardsDrawn counted');
+    assert(g.current === other, 'roulette 2p: turn passes to opponent');
+  }
+  {
+    const g = mk(4, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    const card = stealCard(g, 'colorRoulette', seat);
+    const before = g.players.map((p) => p.hand.length);
+    g.play(seat, card.id, { color: 'blue' });
+    assert(g.pending === null, 'roulette 4p: no pending');
+    for (let i = 0; i < 4; i++) {
+      if (i === seat) assert(g.players[i].hand.length === before[i] - 1, 'roulette 4p: actor only shed the played card');
+      else assert(g.players[i].hand.length > before[i], 'roulette 4p: P' + i + ' drew');
+    }
+  }
+
+  // 7-0 swap with 2 active players: swaps immediately, no prompt
+  {
+    const g = mk(2, { rules: { sevenZero: true, jumpIn: false } });
+    const seat = g.current;
+    const other = 1 - seat;
+    g.color = 'red';
+    const seven = stealCard(g, 7, seat, 'red');
+    const a1 = stealCard(g, 5, seat, 'red');
+    const a2 = stealCard(g, 3, seat, 'blue');
+    const b1 = stealCard(g, 9, other, 'green');
+    const b2 = stealCard(g, 2, other, 'yellow');
+    g.players[seat].hand = [seven, a1, a2];
+    g.players[other].hand = [b1, b2];
+    g.play(seat, seven.id, {});
+    assert(g.pending === null, '7-swap 2p: no pending prompt');
+    assert(g.players[seat].hand.includes(b1) && g.players[seat].hand.includes(b2),
+      "7-swap 2p: seat received opponent's hand");
+    assert(g.players[other].hand.includes(a1) && g.players[other].hand.includes(a2),
+      "7-swap 2p: opponent received seat's hand");
+    assert(g.current === other, '7-swap 2p: turn passed');
+  }
+
+  // 7-0 swap with 3+ players still prompts as before
+  {
+    const g = mk(3, { rules: { sevenZero: true, jumpIn: false } });
+    const seat = g.current;
+    g.color = 'red';
+    const seven = stealCard(g, 7, seat, 'red');
+    const keep = stealCard(g, 5, seat, 'red');
+    const keep2 = stealCard(g, 4, seat, 'blue');
+    g.players[seat].hand = [seven, keep, keep2];
+    g.play(seat, seven.id, {});
+    assert(g.pending && g.pending.type === 'swap7' && g.pending.seat === seat, '7-swap 3p: prompt pending created');
+    const target = (seat + 1) % 3;
+    if (g.pending) g.respond(seat, 'swap7', { target });
+    assert(g.phase === 'playing', '7-swap 3p: manual swap resolves');
+  }
+
+  console.log('  ✓');
+}
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
   testDeckIntegrity();
   testLockedFixes();
+  testRouletteAndAutoSwap();
   testFixedScenarios();
   testManyRandomGames();
   testPlayerStats();

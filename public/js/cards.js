@@ -161,7 +161,7 @@ const CardArt = (() => {
     wildSkip: 'Wild Skip — choose colour and skip the next player.',
     wildReverse: 'Wild Reverse — choose colour and reverse direction.',
     wildSkipTwo: 'Wild Skip Two — choose colour; skip the next two players.',
-    colorRoulette: 'Color Roulette — pick a colour; anyone without it draws until they have it.',
+    colorRoulette: 'Color Roulette — choose a colour; every other player draws until they hold that colour.',
     discardAll: 'Discard All — throw away every card of this colour.',
     pointTaken: 'Point Taken — everyone points at someone; you draw 1 per finger (max 5).',
     wildDrawnTogether: 'Drawn Together — link two players; they copy each other\'s draws.',
