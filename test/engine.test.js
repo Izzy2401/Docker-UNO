@@ -686,12 +686,116 @@ function testRouletteAndAutoSwap() {
   console.log('  ✓');
 }
 
+
+function testUnoFlow() {
+  console.log('• colour/symbol matching + UNO arm/catch flow');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+
+  // Colour AND symbol matching: blue 7 needs blue or a 7; blue skip
+  // needs blue or a skip. True mismatches are rejected.
+  {
+    const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    g.discard.push(stealCard(g, 5, seat, 'yellow'));
+    g.color = 'yellow';
+    const b7 = stealCard(g, 7, seat, 'blue');
+    let threw = false;
+    try { g.play(seat, b7.id, {}); } catch (_) { threw = true; }
+    assert(threw, 'blue 7 on yellow 5 rejected');
+    const bSkip = stealCard(g, 'skip', seat, 'blue');
+    threw = false;
+    try { g.play(seat, bSkip.id, {}); } catch (_) { threw = true; }
+    assert(threw, 'blue skip on yellow 5 rejected');
+  }
+  {
+    const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    g.discard.push(stealCard(g, 7, seat, 'yellow'));
+    g.color = 'yellow';
+    const b7 = stealCard(g, 7, seat, 'blue');
+    g.play(seat, b7.id, {});
+    assert(g.phase === 'playing', 'blue 7 on yellow 7 accepted (value match)');
+  }
+
+  // Pre-arm UNO at 2 cards: playing down to 1 is safe, call consumed.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    g.color = 'red';
+    const five = stealCard(g, 5, seat, 'red');
+    const nine = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [five, nine];
+    g.unoAction(seat);
+    assert(g.players[seat].unoCalled === true, 'UNO pre-armed at 2 cards');
+    g.play(seat, five.id, {});
+    assert(g.players[seat].hand.length === 1, 'played down to 1 card');
+    assert(!g.catchWin, 'armed UNO: no catch window opens');
+    assert(g.players[seat].unoCalled === false, 'UNO call consumed');
+    assert(g.players[seat].stats.unoCalls === 1, 'UNO call counted');
+  }
+
+  // Forgetting UNO: catch window opens, opponent catches for +2.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    const other = 1 - seat;
+    g.color = 'red';
+    const five = stealCard(g, 5, seat, 'red');
+    const nine = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [five, nine];
+    g.play(seat, five.id, {});
+    assert(g.catchWin && g.catchWin.seat === seat, 'catch window opens when UNO forgotten');
+    g.catchAction(other, 'catch');
+    assert(g.players[seat].hand.length === 3, 'caught player draws 2 (1 + 2)');
+    assert(!g.catchWin, 'catch closes the window');
+  }
+
+  // Saving yourself during the window.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    g.color = 'red';
+    const five = stealCard(g, 5, seat, 'red');
+    const nine = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [five, nine];
+    g.play(seat, five.id, {});
+    assert(g.catchWin && g.catchWin.seat === seat, 'setup: catch window open');
+    g.unoAction(seat);
+    assert(!g.catchWin && g.players[seat].unoCalled === true, 'UNO during window saves you');
+  }
+
+  // Guards: no early/late/double calls; arm expires when drawing above 2.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    let threw = false;
+    try { g.unoAction(seat); } catch (_) { threw = true; }
+    assert(threw, 'UNO call rejected with 7 cards');
+    g.color = 'red';
+    const five = stealCard(g, 5, seat, 'red');
+    const nine = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [five, nine];
+    g.unoAction(seat);
+    threw = false;
+    try { g.unoAction(seat); } catch (_) { threw = true; }
+    assert(threw, 'double UNO call rejected');
+    g.giveCards(seat, 4, null, {});
+    assert(g.players[seat].unoCalled === false, 'arm expires after drawing back to 6');
+  }
+
+  console.log('  ✓');
+}
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
   testDeckIntegrity();
   testLockedFixes();
   testRouletteAndAutoSwap();
+  testUnoFlow();
   testFixedScenarios();
   testManyRandomGames();
   testPlayerStats();

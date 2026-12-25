@@ -268,6 +268,8 @@ class Game {
     }
     // Count only this call's own loop — nested link/boost calls count theirs.
     if (drawn) p.stats.cardsDrawn += drawn;
+    // Drawing back above 2 cards expires a pre-armed UNO call.
+    if (drawn && p.hand.length > 2) p.unoCalled = false;
     if (drawn && !opts.noLog) this.logEvent(`${p.name} draws ${drawn} card${drawn > 1 ? 's' : ''}.`);
     if (drawn && this.link && !opts.isLinkCopy) {
       const partner = this.link[0] === seat ? this.link[1] : this.link[1] === seat ? this.link[0] : -1;
@@ -640,6 +642,7 @@ class Game {
     if (p.hand.length === 1) {
       if (p.unoCalled) {
         p.unoCalled = false;
+        p.stats.unoCalls += 1;
         this.logEvent(`${p.name} calls UNO!`);
       } else {
         this.openCatch(seat);
@@ -1488,6 +1491,7 @@ class Game {
       if (f.color === color && f.color !== 'wild') break;
     }
     if (n) p.stats.cardsDrawn += n;
+    if (n && p.hand.length > 2) p.unoCalled = false;
     this.checkMercy(seat, null);
     return n;
   }
@@ -1641,6 +1645,7 @@ class Game {
       this.nextDrawBoost = 0;
       this.logEvent(`${p.name} draws ${n} to match.`);
       p.stats.cardsDrawn += n;
+      if (n && p.hand.length > 2) p.unoCalled = false;
       this.checkMercy(seat, null);
       if (this.phase !== 'playing') return;
       if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
@@ -1706,10 +1711,20 @@ class Game {
 
   unoAction(seat) {
     const p = this.players[seat];
+    if (p.unoCalled) throw new err('You already called UNO.');
+    const inCatchWindow = !!(this.catchWin && this.catchWin.seat === seat);
+    if (p.hand.length === 1 && !inCatchWindow) throw new err('Too late — the UNO catch window has closed.');
     if (p.hand.length > 2) throw new err('You can only call UNO with 1 or 2 cards.');
     p.unoCalled = true;
-    this.logEvent(`${p.name} calls UNO!`);
-    if (this.catchWin && this.catchWin.seat === seat) this.catchWin = null;
+    if (inCatchWindow) {
+      // Saved during the catch window — count it now (the play that
+      // dropped us to 1 already passed the consumption check).
+      p.stats.unoCalls += 1;
+      this.catchWin = null;
+      this.logEvent(`${p.name} yells UNO just in time!`);
+    }
+    // else: pre-armed at 2 cards — counted/logged when the play down
+    // to 1 card lands (play() UNO check).
   }
 
   /* ---------------------------------------------------------------- */
