@@ -161,6 +161,22 @@
               <div id="top-card" class="card-slot"></div>
               <div class="color-orb" id="active-color" title="Active colour"></div>
             </div>
+            <!-- direction-of-play ring (PC UNO style): circular arrows around
+                 the piles rotating with the current direction of play -->
+            <div id="dir-ring" class="dir-ring" aria-hidden="true" hidden>
+              <div id="dir-ring-spin" class="dir-ring-spin">
+                <svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
+                  <defs>
+                    <g id="dir-arc">
+                      <path d="M8 50 A42 42 0 0 1 89.5 35.6" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+                      <path d="M90.8 39.5 L92.2 29.2 L83.4 32.2 Z" fill="currentColor"/>
+                    </g>
+                  </defs>
+                  <use href="#dir-arc"/>
+                  <use href="#dir-arc" transform="rotate(180 50 50)"/>
+                </svg>
+              </div>
+            </div>
           </div>
           <div id="table-status" class="table-status"></div>
         </div>

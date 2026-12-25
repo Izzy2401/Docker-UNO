@@ -253,7 +253,11 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   transition: border-color .2s, box-shadow .2s, transform .2s;
   position: relative;
 }
-.opp.current { border-color: var(--gold); box-shadow: 0 0 16px rgba(255, 165, 2, .45); transform: translateY(2px); }
+.opp.current { border-color: var(--gold); box-shadow: 0 0 16px rgba(255, 165, 2, .45); transform: translateY(2px); animation: opp-current-pulse 1.6s ease-in-out infinite; }
+@keyframes opp-current-pulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(255, 165, 2, .35); }
+  50% { box-shadow: 0 0 24px rgba(255, 165, 2, .65); }
+}
 .opp .oname { font-size: .92rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
 .opp .osub { font-size: .80rem; color: var(--muted); display: flex; gap: .4rem; align-items: center; }
 .opp .mini-hand { display: flex; }
@@ -287,8 +291,34 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 }
 .turn-banner.mine { background: rgba(255, 165, 2, .2); border-color: rgba(255,165,2,.5); color: #ffd97a; }
 .turn-banner.urgent { background: rgba(255,71,87,.35); border-color: var(--accent); color: #ffd7da; animation: uno-warn-pulse 1s ease-in-out infinite; }
-.piles { display: flex; gap: clamp(1rem, 5vw, 2.5rem); align-items: center; }
+.piles { position: relative; display: flex; gap: clamp(1rem, 5vw, 2.5rem); align-items: center; }
 .pile { position: relative; }
+/* direction-of-play ring: circular arrows around the piles rotating with
+   the current direction of play (JS rAF; mirrored under reduced motion) */
+.dir-ring {
+  position: absolute; left: 50%; top: 50%;
+  width: clamp(210px, 38vw, 320px); aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none; z-index: 4;
+  color: rgba(255, 209, 63, .55);
+}
+.dir-ring-spin { width: 100%; height: 100%; will-change: transform; }
+.dir-ring svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
+.dir-ring.dir-flip { animation: dir-flip-pulse .55s ease-out; }
+@keyframes dir-flip-pulse {
+  0% { filter: brightness(2.4); }
+  100% { filter: brightness(1); }
+}
+.piles.piles-flip { animation: piles-flip .5s ease-in-out; }
+@keyframes piles-flip {
+  0% { transform: scaleX(1) rotate(0deg); }
+  35% { transform: scaleX(-1) rotate(2deg); }
+  65% { transform: scaleX(-1) rotate(-1.5deg); }
+  100% { transform: scaleX(1) rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dir-ring.dir-flip, .piles.piles-flip, .opp.current { animation: none; }
+}
 .pile-count {
   position: absolute; bottom: -8px; right: -8px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 999px;

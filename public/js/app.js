@@ -49,7 +49,7 @@
     return audioCtx;
   }
 
-  function beep(freq, dur, type = 'sine', vol = 0.12, delay = 0) {
+  function beep(freq, dur, type = 'sine', vol = 0.12, delay = 0, slide = null) {
     if (!soundOn) return;
     try {
       const c = ac();
@@ -58,6 +58,7 @@
       const g = c.createGain();
       o.type = type;
       o.frequency.value = freq;
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
       g.gain.setValueAtTime(vol, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       o.connect(g);
@@ -108,6 +109,15 @@
     catch: () => { beep(990, 0.07, 'square', 0.11); beep(990, 0.07, 'square', 0.11, 0.12); },
     warn: () => { beep(980, 0.09, 'square', 0.11); beep(740, 0.15, 'square', 0.11, 0.1); },
     shuffle: () => { noise(0.25, 0.12, 2000); noise(0.2, 0.1, 1400, 0.08); },
+    // Direction-reversal swoosh: glides down into counter-clockwise play,
+    // up into clockwise - pitch follows the new direction of travel.
+    reverse: (dir) => {
+      const a = dir < 0 ? 900 : 300;
+      const b = dir < 0 ? 300 : 900;
+      beep(a, 0.24, 'sawtooth', 0.06, 0, b);
+      beep(a * 1.5, 0.24, 'triangle', 0.09, 0.02, b * 1.5);
+      noise(0.2, 0.1, 1200);
+    },
   };
 
   function toggleSound() {
@@ -259,6 +269,7 @@
       show('game');
       renderGame(prev);
       detectSounds(prev, s);
+      updateDirRing(s, prev);
       // close results modal when a new round starts
       if (s.phase === 'playing' && !$('#modal-root').hidden && seenResultsKey && $('#modal').dataset.kind === 'results') {
         closeModal();
@@ -308,6 +319,59 @@
     if (s.phase === 'roundEnd' && prev.phase !== 'roundEnd') sfx.round();
     // my turn starts
     if (s.you && s.current === s.you.seat && prev.current !== s.you.seat && s.phase === 'playing' && !s.pending) sfx.turn();
+  }
+
+  /* ---- direction-of-play ring (PC UNO style) ----
+     Circular arrows around the piles rotate continuously in the current
+     direction of play. A Reverse card flips the spin direction with a
+     pulse, a piles flip-wobble and a swoosh. Under reduced motion the ring
+     does not spin; it is mirrored instead so the arrowheads still point
+     the way play is travelling. */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let dirSign = 1;
+  let dirAngle = 0;
+  let dirLastTs = null;
+  let dirRingStarted = false;
+
+  function startDirRing() {
+    if (dirRingStarted) return;
+    dirRingStarted = true;
+    const spin = $('#dir-ring-spin');
+    if (!spin) return;
+    const SPEED = 42; // degrees per second - brisk but readable
+    function frame(ts) {
+      if (dirLastTs == null) dirLastTs = ts;
+      const dt = Math.min(100, ts - dirLastTs);
+      dirLastTs = ts;
+      if (!reduceMotion.matches) {
+        dirAngle = (dirAngle + dirSign * SPEED * (dt / 1000)) % 360;
+        spin.style.transform = `rotate(${dirAngle}deg)`;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function updateDirRing(s, prev) {
+    const ring = $('#dir-ring');
+    if (!ring) return;
+    startDirRing();
+    const spin = $('#dir-ring-spin');
+    if (s.dir === 1 || s.dir === -1) dirSign = s.dir;
+    if (spin && reduceMotion.matches) spin.style.transform = dirSign < 0 ? 'scaleX(-1)' : '';
+    ring.hidden = s.phase !== 'playing';
+    if (prev && (prev.dir === 1 || prev.dir === -1) && prev.dir !== s.dir) {
+      sfx.reverse(s.dir);
+      ring.classList.remove('dir-flip');
+      void ring.offsetWidth;
+      ring.classList.add('dir-flip');
+      const piles = $('.piles');
+      if (piles) {
+        piles.classList.remove('piles-flip');
+        void piles.offsetWidth;
+        piles.classList.add('piles-flip');
+      }
+    }
   }
 
   /* ---- draw flyers: one card-back per card drawn, per player ---- */
