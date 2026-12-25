@@ -295,6 +295,15 @@ function testDeckIntegrity() {
     }
     console.log(`  ${c.deckPack}${c.packs.length ? '+packs' : ''}: ${deck.length} cards ✓`);
   }
+  // official No Mercy composition is exactly 168
+  const nm = buildDeck(validateSettings({ deckPack: 'noMercy' }));
+  assert(nm.length === 168, `noMercy deck must be 168 cards (got ${nm.length})`);
+  const count = (color, value) => nm.filter((cd) => cd.color === color && cd.value === value).length;
+  assert(count('red', 0) === 2, 'noMercy: two red 0s');
+  assert(count('red', 'skipEveryone') === 2, 'noMercy: two red Skip Everyones');
+  assert(nm.filter((cd) => cd.value === 'wildDraw6').length === 4, 'noMercy: four Wild Draw Six');
+  assert(nm.filter((cd) => cd.value === 'wildDraw10').length === 4, 'noMercy: four Wild Draw Ten');
+  assert(nm.filter((cd) => cd.value === 'wildReverseDraw4').length === 8, 'noMercy: eight Wild Reverse Draw Four');
 }
 
 function testSettingsValidation() {
@@ -445,10 +454,147 @@ function testPlayerStats() {
   assert(typeof fresh === 'object', 'stats object present');
 }
 
+function stealCard(game, value, seat, color) {
+  const idx = game.deck.findIndex((c) => {
+    const f = game.face(c);
+    return f.value === value && (color == null || f.color === color);
+  });
+  assert(idx >= 0, `deck has a ${value}${color ? ' ' + color : ''} to steal`);
+  const [card] = game.deck.splice(idx, 1);
+  game.players[seat].hand.push(card);
+  return card;
+}
+
+function testLockedFixes() {
+  console.log('• locked fixes (infinite deck, WRD4, skip-two, targeted, jump guard, challenge guilt, cardsDrawn)');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}` })),
+  );
+
+  // infinite deck: rebuilds when deck + discard run dry; finite returns null
+  {
+    const g = mk(2, { rules: { infiniteDeck: true } });
+    g.deck.length = 0;
+    g.discard.length = 0;
+    assert(g.drawOne() != null, 'infinite deck: drawOne rebuilds instead of null');
+    assert(g.deck.length > 0, 'infinite deck: deck repopulated');
+  }
+  {
+    const g = mk(2, { rules: { infiniteDeck: false } });
+    g.deck.length = 0;
+    g.discard.length = 0;
+    assert(g.drawOne() == null, 'finite deck: drawOne returns null when exhausted');
+  }
+
+  // Wild Reverse Draw Four in 2p hits the opponent for 4 (no wrap-to-self)
+  {
+    const g = mk(2, { deckPack: 'noMercy' });
+    const seat = g.current;
+    const other = 1 - seat;
+    const card = stealCard(g, 'wildReverseDraw4', seat);
+    const before = g.players[other].hand.length;
+    g.play(seat, card.id, { color: 'red' });
+    assert(g.pending && g.pending.amount === 4 && g.pending.seat === other,
+      `WRD4 2p: opponent faces +4 (pending=${JSON.stringify(g.pending && [g.pending.type, g.pending.amount, g.pending.seat])})`);
+    g.respond(other, 'accept');
+    assert(g.players[other].hand.length === before + 4, 'WRD4 2p: opponent drew 4');
+    assert(g.players[other].stats.cardsDrawn >= 4, 'WRD4 victim cardsDrawn counted');
+  }
+
+  // Wild Skip Two skips the next two players
+  {
+    const g = mk(4, { deckPack: 'allWild' });
+    const seat = g.current;
+    const card = stealCard(g, 'wildSkipTwo', seat);
+    g.play(seat, card.id, {});
+    assert(g.current === (seat + 3) % 4, `wildSkipTwo: current should be seat+3 (got ${g.current} from ${seat})`);
+  }
+
+  // Wild Targeted Draw Two opens a +2 on the chosen target
+  {
+    const g = mk(3, { deckPack: 'allWild' });
+    const seat = g.current;
+    const target = (seat + 1) % 3;
+    const card = stealCard(g, 'wildTargetedDraw2', seat);
+    g.play(seat, card.id, { target });
+    assert(g.pending && g.pending.amount === 2 && g.pending.seat === target,
+      `wildTargetedDraw2: target faces +2 (pending seat=${g.pending && g.pending.seat}, amount=${g.pending && g.pending.amount})`);
+  }
+
+  // jump-in is blocked while a draw penalty is pending
+  {
+    const g = mk(2); // classic has plain Wild Draw Four
+    const seat = g.current;
+    const other = 1 - seat;
+    const card = stealCard(g, 'wildDraw4', seat);
+    g.play(seat, card.id, { color: 'red' });
+    assert(g.pending && g.pending.seat === other, 'setup: +4 pending on opponent');
+    const victimCard = g.players[other].hand[0];
+    let threw = false;
+    try { g.play(other, victimCard.id, {}); } catch (_) { threw = true; }
+    assert(threw, 'play() during pending throws (no jump-in while facing penalty)');
+  }
+
+  // challenge guilt: bluffing with the under-colour in hand loses the challenge
+  {
+    const g = mk(2, { rules: { noBluffing: false } });
+    const seat = g.current;
+    const other = 1 - seat;
+    const redTop = stealCard(g, 9, other, 'red');
+    g.discard.push(redTop); // under-colour = red
+    g.color = 'red';
+    const wd4 = stealCard(g, 'wildDraw4', seat);
+    const redFive = stealCard(g, 5, seat, 'red');
+    g.players[seat].hand = [wd4, redFive];
+    const oppBefore = g.players[other].hand.length;
+    g.play(seat, wd4.id, { color: 'blue' });
+    assert(g.pending && g.pending.type === 'draw', 'setup: +4 pending');
+    g.respond(other, 'challenge');
+    assert(g.players[seat].hand.length === 1 + 4, `guilty bluffer draws 4 (hand=${g.players[seat].hand.length})`);
+    assert(g.players[other].hand.length === oppBefore, 'challenger draws nothing when bluff caught');
+  }
+  {
+    // honest play: no under-colour card in hand → challenger pays
+    const g = mk(2, { rules: { noBluffing: false } });
+    const seat = g.current;
+    const other = 1 - seat;
+    const redTop = stealCard(g, 9, other, 'red');
+    g.discard.push(redTop);
+    g.color = 'red';
+    const wd4 = stealCard(g, 'wildDraw4', seat);
+    const greenFive = stealCard(g, 5, seat, 'green');
+    g.players[seat].hand = [wd4, greenFive];
+    const oppBefore = g.players[other].hand.length;
+    g.play(seat, wd4.id, { color: 'blue' });
+    g.respond(other, 'challenge');
+    assert(g.players[seat].hand.length === 1, `honest player draws nothing (hand=${g.players[seat].hand.length})`);
+    assert(g.players[other].hand.length === oppBefore + 4, 'wrong challenger draws 4');
+  }
+
+  // cardsDrawn counts penalty acceptance
+  {
+    const g = mk(2);
+    const seat = g.current;
+    const other = 1 - seat;
+    const topColor = g.topFace().color;
+    const card = stealCard(g, 'draw2', seat, topColor);
+    const drawnBefore = g.players[other].stats.cardsDrawn;
+    g.play(seat, card.id, {});
+    assert(g.pending && g.pending.seat === other && g.pending.amount === 2, 'setup: +2 pending');
+    g.respond(other, 'accept');
+    assert(g.players[other].stats.cardsDrawn === drawnBefore + 2,
+      `cardsDrawn +2 on accept (got ${g.players[other].stats.cardsDrawn - drawnBefore})`);
+  }
+
+  console.log('  ✓');
+}
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
   testDeckIntegrity();
+  testLockedFixes();
   testFixedScenarios();
   testManyRandomGames();
   testPlayerStats();

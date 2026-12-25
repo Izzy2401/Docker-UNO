@@ -26,6 +26,14 @@ const HURRY_TURNS = 6;
 
 const SEAT_COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#e84393', '#00cec9', '#fdcb6e'];
 
+// Wild draw cards a challenger may contest when No Bluffing is off:
+// the challenge is the ONLY enforcement of the colour rule (a hard
+// play-block would guarantee every challenge finds the offender innocent).
+const CHALLENGEABLE = new Set([
+  'wildDraw4', 'wildDraw2', 'wildDrawColor', 'wildDraw6', 'wildDraw10',
+  'wildReverseDraw4', 'targetedDraw2', 'targetedDraw4',
+]);
+
 const GODS = ['hephaistos', 'athena', 'aphrodite', 'ares'];
 const GOD_NAMES = {
   hephaistos: 'Hephaistos',
@@ -61,13 +69,21 @@ function makeStats() {
     challengeWins: 0,
     pointsScored: 0,
     bestRound: 0,
+    cardCounts: {},
   };
 }
 
 function mergeStats(base, extra) {
   if (!extra) return base;
   for (const k of Object.keys(base)) {
+    if (k === 'cardCounts') continue;
     if (typeof base[k] === 'number' && typeof extra[k] === 'number') base[k] += extra[k];
+  }
+  if (extra.cardCounts) {
+    base.cardCounts = base.cardCounts || {};
+    for (const v of Object.keys(extra.cardCounts)) {
+      base.cardCounts[v] = (base.cardCounts[v] || 0) + extra.cardCounts[v];
+    }
   }
   return base;
 }
@@ -75,9 +91,9 @@ function mergeStats(base, extra) {
 function drawValue(f) {
   const v = f.value;
   if (v === 'draw1') return 1;
-  if (v === 'draw2' || v === 'wildDraw2') return 2;
+  if (v === 'draw2' || v === 'wildDraw2' || v === 'targetedDraw2') return 2;
   if (v === 'draw4') return 4;
-  if (v === 'wildDraw4' || v === 'targetedDraw4') return 4;
+  if (v === 'wildDraw4' || v === 'targetedDraw4' || v === 'wildReverseDraw4') return 4;
   if (v === 'draw5') return 5;
   if (v === 'wildDraw6') return 6;
   if (v === 'wildDraw10') return 10;
@@ -228,7 +244,14 @@ class Game {
   }
 
   drawOne() {
-    if (!this.deck.length && !this.reshuffle()) return null;
+    if (!this.deck.length && !this.reshuffle()) {
+      if (this.settings.rules.infiniteDeck) {
+        this.deck = shuffle(buildDeck(this.settings));
+        this.logEvent('The deck replenishes — Infinite Deck is on.');
+      } else {
+        return null;
+      }
+    }
     if (!this.deck.length) return null;
     return this.deck.pop();
   }
@@ -244,6 +267,8 @@ class Game {
       p.hand.push(c);
       drawn++;
     }
+    // Count only this call's own loop — nested link/boost calls count theirs.
+    if (drawn) p.stats.cardsDrawn += drawn;
     if (drawn && !opts.noLog) this.logEvent(`${p.name} draws ${drawn} card${drawn > 1 ? 's' : ''}.`);
     if (drawn && this.link && !opts.isLinkCopy) {
       const partner = this.link[0] === seat ? this.link[1] : this.link[1] === seat ? this.link[0] : -1;
@@ -461,13 +486,11 @@ class Game {
     const top = this.topFace();
     if (this.settings.deckPack === 'allWild') return true;
     if (!top) return true;
-    if (f.kind === 'wild') {
-      const restricted = ['wildDraw4', 'wildDraw2', 'wildDrawColor', 'targetedDraw4'].includes(f.value);
-      if (restricted && !this.settings.rules.noBluffing && this.color) {
-        if (this.hasColorMatch(seat, this.color)) return false;
-      }
-      return true;
-    }
+    // Draw-wilds are always attemptable: when No Bluffing is OFF the
+    // challenge itself enforces the colour rule (like physical UNO) —
+    // a hard block would make every initial challenge find the offender
+    // innocent, since they could never hold a matching colour.
+    if (f.kind === 'wild') return true;
     if (f.color === this.color) return true;
     if (f.kind === 'number' && top.kind === 'number' && f.value === top.value) return true;
     if (f.value === top.value && f.kind !== 'number') return true;
@@ -504,6 +527,10 @@ class Game {
     if (this.phase !== 'playing') throw new err('The round is not running.');
     const p = this.players[seat];
 
+    // Pending penalties resolve before anything else — jumping in during
+    // someone else's draw penalty would silently swallow that penalty.
+    if (this.pending) throw new err(this.pendingHint(seat));
+
     // Jump-in window: eligible out-of-turn players may slam an identical card
     if (this.jump) {
       if (!this.jump.eligible.includes(seat)) throw new err('Jump-in window is not open for you.');
@@ -521,7 +548,6 @@ class Game {
       return this.resolvePlay(seat, card, opts);
     }
 
-    if (this.pending) throw new err(this.pendingHint(seat));
     if (this.miniPile) return this.playMiniPile(seat, cardId);
     if (this.turnState && this.turnState.mustPlay && this.turnState.mustPlay !== cardId) {
       throw new err('You must play the card you just drew (Force Play / Draw to Match).');
@@ -554,6 +580,11 @@ class Game {
     p.stats.cardsPlayed += 1;
     if (f.kind !== 'number') p.stats.specialsPlayed += 1;
     if (f.kind === 'wild') p.stats.wildsPlayed += 1;
+    {
+      const cv = (useFlex && card.flex) ? card.flex.value : f.value;
+      p.stats.cardCounts = p.stats.cardCounts || {};
+      p.stats.cardCounts[cv] = (p.stats.cardCounts[cv] || 0) + 1;
+    }
     if (p.plays % 3 === 0 && this.settings.packs.includes('valhalla')) {
       p.cargo += 1;
       this.logEvent(`${p.name} collects cargo! (${p.cargo} total)`);
@@ -739,13 +770,15 @@ class Game {
         return;
 
       case 'wildReverseDraw4':
+        // Reverse direction, then hit whoever is now next — in a 2-player
+        // game that is the OTHER player, never yourself.
         this.dir = -this.dir;
-        if (this.activeCount() === 2) {
-          this.openDrawPenalty(seat, 4, seat);
-        } else {
-          this.openDrawPenalty(seat, 4, nextSeat());
-        }
-        return;
+        return this.openDrawPenalty(seat, 4, nextSeat());
+
+      case 'wildSkipTwo':
+        return this.applyEffect(seat, { kind: 'action', value: 'skipTwo' }, opts);
+      case 'wildTargetedDraw2':
+        return this.openDrawPenalty(seat, 2, this.pickTarget(seat, opts));
 
       case 'draw1': return this.openDrawPenalty(seat, 1, nextSeat());
       case 'draw2': return this.openDrawPenalty(seat, 2, nextSeat());
@@ -1143,15 +1176,9 @@ class Game {
     this.turnAt = 0;
     this._autoAcceptAt = 0;
     this._autoDrawAt = 0;
-
-    // Jump-In window on draw plays (someone else may slam an identical card)
-    if (this.settings.rules.jumpIn) {
-      const others = this.jumpEligible(source).filter((i) => i !== target);
-      if (others.length) {
-        this.jump = { at: Date.now() + JUMP_MS, eligible: others };
-        this.logEvent('Jump-in window open — someone can slam an identical card!');
-      }
-    }
+    // No jump-in window while a penalty is pending: every eligible jumper
+    // would bypass the victim's owed draw, and the client hides the banner.
+    this.jump = null;
   }
 
   /** Interactive response options for a draw penalty (stack/challenge/skip/deflect/pay). */
@@ -1179,7 +1206,7 @@ class Game {
 
   challengeInfo(source, top) {
     if (!top) return null;
-    if (!['wildDraw4', 'wildDraw2', 'wildDrawColor'].includes(top.value)) return null;
+    if (!CHALLENGEABLE.has(top.value)) return null;
     if (this.settings.rules.noBluffing) return null;
     const underColor = this._underColor != null ? this._underColor : this.color;
     const offender = source;
@@ -1240,7 +1267,7 @@ class Game {
         this._pendingWinner = seat;
       }
       const nextT = this.advanceFrom(seat, this.dir);
-      const challengeable = ['wildDraw4', 'wildDraw2'].includes(f.value) && !this.settings.rules.noBluffing;
+      const challengeable = CHALLENGEABLE.has(f.value) && !this.settings.rules.noBluffing;
       this.pending = {
         type: 'draw', seat: nextT, amount: newAmount, source: seat,
         at: Date.now(), deadline: Date.now() + RESPONSE_MS,
@@ -1363,7 +1390,7 @@ class Game {
     } else {
       const amt = pend.amount || 0;
       this.giveCards(seat, amt, pend.source, { consumeBoost: false });
-      p.stats.cardsDrawn += amt;
+      // cardsDrawn is counted inside giveCards (actual cards, not nominal amt).
       p.stats.penaltiesTaken += 1;
       p.stats.penaltyCards += amt;
     }
@@ -1457,6 +1484,7 @@ class Game {
       const f = this.face(c);
       if (f.color === color && f.color !== 'wild') break;
     }
+    if (n) p.stats.cardsDrawn += n;
     this.checkMercy(seat, null);
     return n;
   }
@@ -1580,6 +1608,7 @@ class Game {
       const f = this.face(c);
       if (n >= min && f.color === color && f.color !== 'wild') break;
     }
+    if (n) p.stats.cardsDrawn += n;
     this.logEvent(`Color Roulette: ${p.name} picked ${colorName(color)} and draws ${n}.`);
     this.checkMercy(seat, pend.source);
     if (this.phase !== 'playing') return;
@@ -1835,7 +1864,7 @@ class Game {
       scores: this.players.map((p, i) => ({
         seat: i, name: p.name, score: p.score,
         team: p.team, mercyOut: p.mercyOut, cargo: p.cargo,
-        stats: Object.assign({}, p.stats),
+        stats: Object.assign({}, p.stats, { cardCounts: Object.assign({}, p.stats.cardCounts) }),
       })),
       target,
     };
