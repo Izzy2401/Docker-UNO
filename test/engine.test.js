@@ -815,6 +815,23 @@ function testUnoFlow() {
     assert(!g.isPlayable(g.current, gd), 'green draw2 NOT playable on red 9');
   }
 
+  // Snapshot carries a bounded event log; wild colour choices announced.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    assert(g.settings.turnTimer === 30, 'turn timer on by default (smooth flow)');
+    const seat = g.current;
+    g.color = 'red';
+    const five = stealCard(g, 5, seat, 'red');
+    g.play(seat, five.id, {});
+    const snap = g.snapshotFor(g.players[seat].id);
+    assert(Array.isArray(snap.log) && snap.log.length > 0 && snap.log.length <= 16, 'snapshot log present and bounded');
+    assert(snap.log.some((l) => /plays/.test(l.text)), 'log mentions the play');
+    const wd = stealCard(g, 'wild', g.current);
+    g.play(g.current, wd.id, { color: 'green' });
+    const snap2 = g.snapshotFor(g.players[0].id);
+    assert(snap2.log.some((l) => /green/i.test(l.text)), 'wild colour announced in log');
+  }
+
   console.log('  ✓');
 }
 
@@ -881,6 +898,66 @@ function testJumpChain() {
   console.log('  ✓');
 }
 
+function testHugeHands() {
+  console.log('• huge hands (dragon / get Down must not overflow the stack)');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+  // The dragon/getDown cards exist once per deck and may be dealt into any
+  // hand (stealCard skips the seat's own hand), so pull from deck or any hand.
+  const extract = (g, value) => {
+    let idx = g.deck.findIndex((c) => g.face(c).value === value);
+    if (idx >= 0) return g.deck.splice(idx, 1)[0];
+    for (const p of g.players) {
+      idx = p.hand.findIndex((c) => g.face(c).value === value);
+      if (idx >= 0) return p.hand.splice(idx, 1)[0];
+    }
+    throw new Error(`no ${value} card found to extract`);
+  };
+  const bulkCards = (count, tag) => {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      out.push({ id: `${tag}${i}`, pack: 'classic', color: 'red', kind: 'number', value: 7 });
+    }
+    return out;
+  };
+
+  // Dragon redeals every hand; with >125k cards in one hand the old
+  // spread-push (`pool.push(...hand)`) threw RangeError.
+  {
+    const g = mk(2, { packs: ['rayman', 'justdance'] });
+    const seat = g.current;
+    const other = (seat + 1) % 2;
+    const dragon = extract(g, 'dragon');
+    const filler = stealCard(g, 9, other, 'red');
+    g.players[other].hand = [filler];
+    g.players[seat].hand = [dragon, ...bulkCards(140000, 'bulkA')];
+    const totalBefore = g.players[seat].hand.length + g.players[other].hand.length;
+    g.play(seat, dragon.id, { color: 'red' });
+    const totalAfter = g.players.reduce((s, p) => s + p.hand.length, 0);
+    assert(totalAfter === totalBefore - 1, 'dragon conserves all cards (minus the played dragon)');
+    assert(g.players[other].hand.length === 1, 'dragon redeals the original hand sizes');
+  }
+
+  // Get Down discards down to the smallest hand; the tossed pile was
+  // spread-pushed onto the discard in one call - same overflow.
+  {
+    const g = mk(2, { packs: ['rayman', 'justdance'] });
+    const seat = g.current;
+    const other = (seat + 1) % 2;
+    const getDown = extract(g, 'getDown');
+    g.players[other].hand = bulkCards(2, 'small');
+    g.players[seat].hand = [getDown, ...bulkCards(140000, 'bulkB')];
+    g.play(seat, getDown.id, { color: 'red' });
+    assert(g.players[seat].hand.length === 2, 'getDown trims big hand to smallest');
+    assert(g.players[other].hand.length === 2, 'getDown leaves smallest hand untouched');
+  }
+
+  console.log('  ✓');
+}
+
+
 console.log('=== Docker-UNO engine tests ===');
 try {
   testSettingsValidation();
@@ -889,6 +966,7 @@ try {
   testRouletteAndAutoSwap();
   testUnoFlow();
   testJumpChain();
+  testHugeHands();
   testFixedScenarios();
   testManyRandomGames();
   testPlayerStats();

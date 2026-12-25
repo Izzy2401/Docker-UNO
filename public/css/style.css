@@ -300,6 +300,27 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5);
   background: var(--red); z-index: 3; transition: background .2s;
 }
+/* event ticker: latest table events, slim overlay */
+.game-log {
+  position: absolute; left: .55rem; top: 3.4rem; width: min(300px, 44vw);
+  z-index: 3; pointer-events: none;
+  display: flex; flex-direction: column; gap: .12rem;
+  font-size: .8rem; line-height: 1.45;
+  mask-image: linear-gradient(to bottom, transparent, black 32%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 32%);
+}
+.game-log .log-line {
+  color: rgba(255,255,255,.5);
+  background: rgba(0,0,0,.22);
+  border-radius: 6px; padding: .1rem .45rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.game-log .log-line.log-new { color: #fff; background: rgba(0,0,0,.42); animation: log-in .25s ease-out; }
+@keyframes log-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (max-width: 620px) {
+  .game-log { font-size: .72rem; width: min(230px, 54vw); top: auto; bottom: calc(var(--card-h) + 118px + var(--safe-b)); }
+  .game-log .log-line:nth-last-child(n+3) { display: none; }
+}
 .table-status { font-size: .92rem; color: rgba(255,255,255,.65); text-align: center; min-height: 1.2em; }
 
 /* ---------- hand ---------- */
