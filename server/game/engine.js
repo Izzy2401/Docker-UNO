@@ -19,7 +19,6 @@ const JUMP_MS = 4000;          // jump-in window
 const SWAP7_MS = 15000;        // 7-swap target picker
 const POINT_MS = 15000;        // Point Taken vote
 const CURSE_MS = 15000;        // Typhon's curse decision
-const ROULETTE_MS = 20000;     // Color Roulette pick
 const CATCH_MS = 5000;         // UNO catch window
 const HURRY_SECONDS = 3;
 const HURRY_TURNS = 6;
@@ -817,13 +816,18 @@ class Game {
       }
 
       case 'colorRoulette': {
-        const t = nextSeat();
-        this.pending = {
-          type: 'roulette', seat: t, source: seat,
-          at: Date.now(), deadline: Date.now() + ROULETTE_MS,
-        };
-        this.logEvent(`${this.players[t].name} must pick a colour for the Roulette…`);
-        this.current = t;
+        // Official No Mercy rules: the player who plays it already chose
+        // the colour (this.color, set from the wild pick at play time);
+        // every other active player draws until they hold that colour.
+        // One pick total, resolves immediately — no pending.
+        const color = this.color;
+        this.logEvent(`${this.players[seat].name} spins the Color Roulette on ${colorName(color)}!`);
+        for (const i of this.activeSeats()) {
+          if (i === seat) continue;
+          const n = this.drawUntilColor(i, color);
+          if (n) this.logEvent(`${this.players[i].name} draws ${n} for the Roulette.`);
+          if (this.phase !== 'playing') return;
+        }
         return;
       }
 
@@ -1226,7 +1230,6 @@ class Game {
     if (!pend) throw new err('Nothing to respond to.');
     if (pend.type === 'point') return this.respondPoint(seat, opts);
     if (pend.type === 'curse') return this.respondCurse(seat, kind, opts);
-    if (pend.type === 'roulette') return this.respondRoulette(seat, opts);
     if (pend.type === 'swap7') return this.resolveSwap7(seat, opts.target);
     if (pend.type !== 'draw') throw new err('Cannot respond now.');
     if (pend.seat !== seat) throw new err('You are not the player facing this penalty.');
@@ -1518,7 +1521,7 @@ class Game {
   }
 
   /* ---------------------------------------------------------------- */
-  /* Point Taken / curse / roulette / swap7                            */
+  /* Point Taken / curse / swap7                                       */
   /* ---------------------------------------------------------------- */
   respondPoint(seat, opts) {
     const pend = this.pending;
@@ -1588,39 +1591,6 @@ class Game {
     if (this.checkPendingWinner()) return;
     if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
     this.beginTurn();
-  }
-
-  respondRoulette(seat, opts) {
-    const pend = this.pending;
-    if (!pend || pend.type !== 'roulette' || pend.seat !== seat) throw new err('No roulette pending.');
-    const color = COLORS.includes(opts.color) ? opts.color : COLORS[Math.floor(Math.random() * 4)];
-    this.pending = null;
-    const p = this.players[seat];
-    let n = 0;
-    let guard = 0;
-    const min = this.nextDrawBoost;
-    this.nextDrawBoost = 0;
-    while (guard++ < 500) {
-      const c = this.drawOne();
-      if (!c) break;
-      p.hand.push(c);
-      n++;
-      const f = this.face(c);
-      if (n >= min && f.color === color && f.color !== 'wild') break;
-    }
-    if (n) p.stats.cardsDrawn += n;
-    this.logEvent(`Color Roulette: ${p.name} picked ${colorName(color)} and draws ${n}.`);
-    this.checkMercy(seat, pend.source);
-    if (this.phase !== 'playing') return;
-    if (this.checkPendingWinner()) return;
-    if (p.mercyOut) {
-      this.current = this.advanceFrom(seat, this.dir);
-      this.beginTurn();
-      return;
-    }
-    if (p.hand.length === 1 && !p.unoCalled) { this.openCatch(seat); this.endTurnFrom(seat); return; }
-    if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
-    this.endTurnFrom(seat);
   }
 
   resolveSwap7(seat, target) {
@@ -1938,8 +1908,6 @@ class Game {
             this.resolvePoint();
           } else if (pend.type === 'curse') {
             this.respondCurse(pend.seat, 'draw', {});
-          } else if (pend.type === 'roulette') {
-            this.respondRoulette(pend.seat, {});
           } else if (pend.type === 'swap7') {
             const others = this.activeSeats().filter((i) => i !== pend.seat);
             this.pending = null;
@@ -2067,6 +2035,13 @@ class Game {
     const p = this.players[seat];
 
     if (f.value === 7) {
+      const others = this.activeSeats().filter((i) => i !== seat);
+      if (others.length === 1) {
+        // Only one possible swap partner — swap immediately, no prompt.
+        // play()'s tail advances the turn as usual afterwards.
+        this.swapHands(seat, others[0]);
+        return;
+      }
       this.pending = { type: 'swap7', seat, at: Date.now(), deadline: Date.now() + SWAP7_MS };
       this.logEvent(`${p.name} plays 7 — pick a player to swap hands with!`);
       this.turnAt = 0;
@@ -2094,7 +2069,6 @@ class Game {
     if (pend.type === 'draw') return pend.seat === seat ? 'Respond to the draw penalty first.' : 'Waiting on another player.';
     if (pend.type === 'point') return 'Point at someone!';
     if (pend.type === 'curse') return 'Resolve the curse first.';
-    if (pend.type === 'roulette') return 'Pick your colour!';
     if (pend.type === 'swap7') return 'Pick a player to swap with.';
     return 'Cannot do that now.';
   }

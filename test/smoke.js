@@ -118,9 +118,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const other = s.players.find((pl) => pl.seat !== me.seat);
           a.send({ t: 'action', action: p.type === 'point' ? 'choose' : 'choose', kind: p.type, target: other.seat });
           actions++;
-        } else if (p.type === 'roulette') {
-          a.send({ t: 'action', action: 'choose', kind: 'roulette', color: 'red' });
-          actions++;
         } else if (p.type === 'curse') {
           const playable = me.hand[0];
           a.send({ t: 'action', action: 'choose', kind: 'curse', mode: 'discard', cardId: playable.rawId });

@@ -850,7 +850,6 @@
         return p.untilColor ? `Draw until ${p.untilColor}!` : `Face +${p.amount} — respond!`;
       case 'point': return 'POINT TAKEN — pick someone!';
       case 'curse': return "Typhon's Curse — discard or draw!";
-      case 'roulette': return 'Color Roulette — pick your colour!';
       case 'swap7': return '7-0 — swap hands with someone!';
       case 'catch': return p.you ? 'Call UNO!' : 'Catch them!';
       default: return '…';
@@ -1044,7 +1043,7 @@
         if (face.kind === 'wild' && needsColorFor(face)) {
           openColorModal('Choose colour for your stack', (color) => {
             send({ t: 'action', action: 'respond', kind: 'stack', cardId, color });
-          });
+          }, false, face);
         } else {
           send({ t: 'action', action: 'respond', kind: 'stack', cardId });
         }
@@ -1087,7 +1086,7 @@
       if (colorNeeded) {
         openColorModal(flex ? 'FLEX! Choose colour' : 'Choose the colour to continue', (color) => {
           askTargetIfNeeded(face, cardId, color, flex);
-        }, flex);
+        }, flex, face);
       } else {
         askTargetIfNeeded(face, cardId, null, flex);
       }
@@ -1132,17 +1131,17 @@
     if (needTarget) {
       openTargetModal('Choose a target', false, (target) => {
         send({ t: 'action', action: 'play', cardId, color, target, flex });
-      });
+      }, face);
       return;
     }
     if (needTargets2) {
       openTargetModal('Link two players', true, (targets) => {
         send({ t: 'action', action: 'play', cardId, color, targets, flex });
-      });
+      }, face);
       return;
     }
     if (needCoin) {
-      openCoinModal(cardId, color, flex);
+      openCoinModal(cardId, color, flex, face);
       return;
     }
     send({ t: 'action', action: 'play', cardId, color, flex });
@@ -1191,14 +1190,12 @@
       } else if (!p.you && p.type === 'catch' && p.canCatch) {
         bar.appendChild(mkBtn('CATCH!', 'catch', () => send({ t: 'action', action: 'catch' })));
       } else if (p.type === 'point') {
-        bar.appendChild(mkBtn('Point at someone →', 'primary', () => openPointModal()));
+        bar.appendChild(mkBtn('Point at someone →', 'primary', () => openPointModal(state.top)));
       } else if (p.you && p.type === 'curse') {
         bar.appendChild(mkBtn('Draw 1 (curse)', '', () => send({ t: 'action', action: 'choose', kind: 'curse', mode: 'draw' })));
         bar.appendChild(mkBtn('Discard a card ↗', 'success', () => toast('Tap a card in your hand to discard it.')));
-      } else if (p.you && p.type === 'roulette') {
-        bar.appendChild(mkBtn('Pick colour…', 'primary', () => openColorModal('Color Roulette — which colour?', (color) => send({ t: 'action', action: 'choose', kind: 'roulette', color }))));
       } else if (p.you && p.type === 'swap7') {
-        bar.appendChild(mkBtn('Swap hands with…', 'primary', () => openTargetModal('Choose a player to swap hands with', false, (target) => send({ t: 'action', action: 'choose', kind: 'swap7', target }))));
+        bar.appendChild(mkBtn('Swap hands with…', 'primary', () => openTargetModal('Choose a player to swap hands with', false, (target) => send({ t: 'action', action: 'choose', kind: 'swap7', target }), state.top)));
       } else if (!p.you) {
         bar.appendChild(disabledBtn(`Waiting for ${state.players[p.seat] ? state.players[p.seat].name : 'player'}…`));
       }
@@ -1306,7 +1303,35 @@
     $('#modal').dataset.kind = '';
   }
 
-  function openColorModal(title, onPick, flex) {
+  /* Preview of the card being played, shown atop selection modals. */
+  function cardPreviewNode(face) {
+    if (!face) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'card-preview';
+    wrap.appendChild(CardArt.el(face));
+    const txt = document.createElement('div');
+    txt.className = 'cp-text';
+    const nm = document.createElement('div');
+    nm.className = 'cp-name';
+    nm.textContent = CardArt.label(face);
+    const ds = document.createElement('div');
+    ds.className = 'cp-desc';
+    ds.textContent = CardArt.describe(face);
+    txt.appendChild(nm);
+    txt.appendChild(ds);
+    wrap.appendChild(txt);
+    return wrap;
+  }
+
+  function showCardPreview(modalEl, face) {
+    const node = cardPreviewNode(face);
+    if (!node) return;
+    const h2 = modalEl.querySelector('h2');
+    if (h2 && h2.after) h2.after(node);
+    else modalEl.prepend(node);
+  }
+
+  function openColorModal(title, onPick, flex, face) {
     openModal(`
       <h2>${esc(title)}</h2>
       <p class="sub">You choose — the colour that continues play.</p>
@@ -1317,6 +1342,7 @@
         <button class="color-pick blue" data-c="blue">Blue</button>
       </div>
     `, (m) => {
+      showCardPreview(m, face);
       m.querySelectorAll('.color-pick').forEach((b) => {
         b.onclick = () => {
           closeModal();
@@ -1326,7 +1352,7 @@
     }, 'color');
   }
 
-  function openTargetModal(title, multi2, onPick) {
+  function openTargetModal(title, multi2, onPick, face) {
     const me = mySeat();
     const others = state.players.filter((p) => p.seat !== me && !p.mercyOut);
     const picked = [];
@@ -1343,6 +1369,7 @@
       </div>
       <div class="actions"><button class="btn ghost" data-cancel>Cancel</button></div>
     `, (m) => {
+      showCardPreview(m, face);
       m.querySelector('[data-cancel]').onclick = closeModal;
       m.querySelectorAll('.target-btn').forEach((b) => {
         b.onclick = () => {
@@ -1366,7 +1393,7 @@
     }, 'target');
   }
 
-  function openCoinModal(cardId, color, flex) {
+  function openCoinModal(cardId, color, flex, face) {
     const others = state.players.filter((p) => !p.mercyOut);
     openModal(`
       <h2>Wild 50/50</h2>
@@ -1384,6 +1411,7 @@
         <button class="btn primary" data-toss disabled>Toss coin</button>
       </div>
     `, (m) => {
+      showCardPreview(m, face);
       m.querySelector('[data-cancel]').onclick = closeModal;
       const sides = [];
       m.querySelectorAll('.target-btn').forEach((b) => {
@@ -1407,7 +1435,7 @@
     }, 'coin');
   }
 
-  function openPointModal() {
+  function openPointModal(face) {
     const others = state.players.filter((p) => p.seat !== mySeat() && !p.mercyOut);
     openModal(`
       <h2>☞ Point Taken!</h2>
@@ -1420,6 +1448,7 @@
           </button>`).join('')}
       </div>
     `, (m) => {
+      showCardPreview(m, face);
       m.querySelectorAll('.target-btn').forEach((b) => {
         b.onclick = () => {
           closeModal();
@@ -1438,6 +1467,7 @@
         <button class="btn success" data-flex>⚡ FLEX!</button>
       </div>
     `, (m) => {
+      showCardPreview(m, face);
       m.querySelector('[data-normal]').onclick = () => { closeModal(); onNormal(); };
       m.querySelector('[data-flex]').onclick = () => { closeModal(); onFlex(); };
     }, 'flex');
