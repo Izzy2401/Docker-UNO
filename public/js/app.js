@@ -273,7 +273,10 @@
     state = s;
     if (s.phase === 'playing' || s.phase === 'roundEnd' || s.phase === 'gameEnd') {
       show('game');
+      if (prev && (prev.phase !== s.phase || prev.roundNo !== s.roundNo)) drawHoldback.clear();
+      detectDrawFlyers(prev, s); // first: stage just-drawn cards as hidden placeholders
       renderGame(prev);
+      pumpFlyQueue(); // then launch the flyers toward their slots
       detectSounds(prev, s);
       updateDirRing(s, prev);
       processFx(s);
@@ -388,10 +391,11 @@
   const flyQueue = [];
   let flyBusy = false;
   let lastFxId = 0;
+  const drawHoldback = new Set(); // rawIds of just-drawn cards that have not landed in hand yet
 
   function enqueueDrawFly(seat, face) {
+    // queued only; onNewState pumps after renderGame so hand slots exist to aim at
     flyQueue.push({ seat, face });
-    pumpFlyQueue();
   }
 
   function pumpFlyQueue() {
@@ -402,13 +406,36 @@
     setTimeout(() => { flyBusy = false; pumpFlyQueue(); }, 190);
   }
 
+  // A just-drawn card turns visible (with a landing pop) the moment its flyer lands.
+  function releaseDrawCard(job) {
+    const id = job.face && job.face.rawId;
+    if (id == null || !drawHoldback.has(id)) return;
+    drawHoldback.delete(id);
+    if (!state || !state.you) return;
+    renderHand(state);
+    const el = document.querySelector('#my-hand .card[data-id="' + id + '"]');
+    if (el) {
+      el.classList.remove('landed');
+      void el.offsetWidth;
+      el.classList.add('landed');
+    }
+  }
+
   function spawnDrawFly(job) {
     const pile = $('#draw-pile');
     if (!pile) return;
     const from = pile.getBoundingClientRect();
     if (!from.width) return;
     const mine = job.seat === mySeat();
-    const target = mine ? ($('#my-hand') || $('.hand-area')) : document.querySelector('.opp[data-seat="' + job.seat + '"]');
+    let target = null;
+    if (mine && job.face && job.face.rawId != null) {
+      // aim at the exact (still-hidden) slot this card will occupy in the sorted hand
+      target = document.querySelector('#my-hand .card[data-id="' + job.face.rawId + '"]');
+    }
+    if (!target) {
+      target = mine ? ($('#my-hand') || $('.hand-area'))
+        : (document.querySelector('.opp[data-seat="' + job.seat + '"] .opp-hand') || document.querySelector('.opp[data-seat="' + job.seat + '"]'));
+    }
     if (!target) return;
     const toRect = target.getBoundingClientRect();
     const fromX = from.left + from.width / 2;
@@ -435,8 +462,15 @@
       { transform: midT, opacity: 1, offset: 0.5 },
       { transform: endT, opacity: 1 },
     ], { duration: job.face ? 640 : 560, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
-    anim.onfinish = () => fly.remove();
-    setTimeout(() => fly.remove(), 2000);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      fly.remove();
+      releaseDrawCard(job);
+    };
+    anim.onfinish = finish;
+    setTimeout(finish, 2000);
     if (job.face) {
       // flip over to the real card face mid-flight
       setTimeout(() => {
@@ -466,7 +500,10 @@
       const count = faces ? faces.length : grew;
       if (count <= 0) continue;
       const n = Math.min(count, 16); // cap the show for mega-draws; the rest still arrive
-      for (let i = 0; i < n; i++) enqueueDrawFly(p.seat, faces ? faces[i] : null);
+      for (let i = 0; i < n; i++) {
+        enqueueDrawFly(p.seat, faces ? faces[i] : null);
+        if (faces && faces[i] && faces[i].rawId != null) drawHoldback.add(faces[i].rawId);
+      }
     }
   }
 
@@ -1187,11 +1224,18 @@
       col.appendChild(sub);
       div.appendChild(col);
 
+      // fanned card backs, like your own hand (capped; overflow shown as +N)
       const fan = document.createElement('div');
-      fan.className = 'mini-hand';
-      const n = Math.min(p.handCount, 7);
-      for (let i = 0; i < n; i++) {
-        fan.appendChild(document.createElement('div')).className = 'mini-card';
+      fan.className = 'opp-hand';
+      const shown = Math.min(p.handCount, 16);
+      const bw = p.handCount <= 6 ? 36 : p.handCount <= 10 ? 32 : p.handCount <= 16 ? 28 : 24;
+      fan.style.setProperty('--card-w', bw + 'px');
+      for (let i = 0; i < shown; i++) fan.appendChild(CardArt.el(null, { back: true }));
+      if (p.handCount > shown) {
+        const more = document.createElement('span');
+        more.className = 'opp-more';
+        more.textContent = '+' + (p.handCount - shown);
+        fan.appendChild(more);
       }
       div.appendChild(fan);
 
@@ -1452,13 +1496,16 @@
       return;
     }
     const sorted = sortHand(state.you.hand);
+    const handIdSet = new Set(state.you.hand.map((f) => f.rawId));
+    for (const id of [...drawHoldback]) if (!handIdSet.has(id)) drawHoldback.delete(id);
+    const pendingCount = sorted.filter((f) => drawHoldback.has(f.rawId)).length;
     const st = state.turnState;
 
     const info = $('#my-info');
     const chips = [];
     chips.push(`<span class="chip">${esc(state.you.name)}</span>`);
     chips.push(`<span class="chip">${state.you.score} pts</span>`);
-    chips.push(`<span class="chip">${state.you.hand.length} cards</span>`);
+    chips.push(`<span class="chip">${state.you.hand.length - pendingCount} cards</span>`);
     if (state.settings.mode === 'teams') chips.push(`<span class="chip">Team ${state.you.team === 0 ? 'A' : 'B'}</span>`);
     if (state.you.god) chips.push(`<span class="chip hi">⚜ ${esc(meta.gods[state.you.god] || state.you.god)}</span>`);
     if (state.you.cargo) chips.push(`<span class="chip">📦 ${state.you.cargo}</span>`);
@@ -1477,6 +1524,7 @@
       const el = CardArt.el(face);
       el.dataset.id = cardId;
       el.style.zIndex = idx;
+      if (drawHoldback.has(cardId)) el.classList.add('draw-pending');
 
       // group gap between colours
       if (lastColor !== null && face.color !== lastColor) el.classList.add('group-start');
