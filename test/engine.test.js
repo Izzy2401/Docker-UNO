@@ -920,7 +920,7 @@ function testUnoFlow() {
   // Snapshot carries a bounded event log; wild colour choices announced.
   {
     const g = mk(2, { rules: { jumpIn: false } });
-    assert(g.settings.turnTimer === 30, 'turn timer on by default (smooth flow)');
+    assert(g.settings.turnTimer === 10, 'turn timer 10s by default');
     const seat = g.current;
     g.color = 'red';
     const five = stealCard(g, 5, seat, 'red');
