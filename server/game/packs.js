@@ -223,43 +223,53 @@ const PACKS = {
   },
 
   /* --------------------------- cosmetic packs ----------------------------- */
-  winter: {
-    id: 'winter',
-    name: 'Winter Theme',
+  nebula: {
+    id: 'nebula',
+    name: 'Nebula',
     type: 'cosmetic',
-    tagline: 'Snowfall at the table',
-    desc: 'A frosty winter table with falling snow. Purely cosmetic — free DLC in Ubisoft UNO.',
-    source: 'Based on the free Winter Theme DLC',
+    tagline: 'Deep-space starfield',
+    desc: 'A deep-space table with nebula glows and matching starfield card backs. Purely cosmetic.',
   },
-  brawlhalla: {
-    id: 'brawlhalla',
-    name: 'Brawlhalla',
+  aurora: {
+    id: 'aurora',
+    name: 'Aurora',
     type: 'cosmetic',
-    tagline: 'Valhallan brawl',
-    desc: 'Brawlhalla-inspired arena table. Purely cosmetic.',
-    source: 'Based on the Brawlhalla Cosmetic Pack',
+    tagline: 'Northern lights over snow',
+    desc: 'Northern-lights ribbons over an arctic night table, with teal-violet card backs. Purely cosmetic.',
   },
-  shovelknight: {
-    id: 'shovelknight',
-    name: 'Shovel Knight',
+  beach: {
+    id: 'beach',
+    name: 'Sunset Beach',
     type: 'cosmetic',
-    tagline: 'Dig it',
-    desc: 'Shovel Knight-inspired pixel table. Purely cosmetic.',
-    source: 'Based on the Shovel Knight Cosmetic Pack',
+    tagline: 'Golden hour by the sea',
+    desc: 'A golden-hour beach sunset table with matching warm card backs. Purely cosmetic.',
   },
-  entity: {
-    id: 'entity',
-    name: "Entity's Realm",
+  sakura: {
+    id: 'sakura',
+    name: 'Sakura',
     type: 'cosmetic',
-    tagline: 'A foggy nightmare',
-    desc: 'Dead by Daylight-inspired eerie fog table. Purely cosmetic.',
-    source: "Based on The Entity's Realm Cosmetic Pack",
+    tagline: 'Blossomfall at dusk',
+    desc: 'A plum-pink blossomfall table with matching pink card backs. Purely cosmetic.',
+  },
+  neon: {
+    id: 'neon',
+    name: 'Neon City',
+    type: 'cosmetic',
+    tagline: 'Cyberpunk nights',
+    desc: 'A neon-glow cyberpunk table with dark, neon-rimmed card backs. Purely cosmetic.',
+  },
+  royal: {
+    id: 'royal',
+    name: 'Royal Casino',
+    type: 'cosmetic',
+    tagline: 'Burgundy & gold',
+    desc: 'Classic burgundy-and-gold casino felt with matching royal card backs. Purely cosmetic.',
   },
 };
 
 const DECK_PACKS = ['classic', 'flip', 'allWild', 'noMercy', 'flex'];
 const ADDITIVE_PACKS = ['party', 'anniversary', 'rabbids', 'justdance', 'rayman', 'fenyx', 'valhalla', 'yara'];
-const COSMETIC_PACKS = ['winter', 'brawlhalla', 'shovelknight', 'entity'];
+const COSMETIC_PACKS = ['nebula', 'aurora', 'beach', 'sakura', 'neon', 'royal'];
 
 const DEFAULT_SETTINGS = {
   mode: 'standard', // 'standard' | 'teams' (2v2)

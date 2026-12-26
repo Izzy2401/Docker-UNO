@@ -5,7 +5,7 @@
  */
 
 const { Game } = require('../server/game/engine');
-const { validateSettings, applyPackImplies, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS } = require('../server/game/packs');
+const { validateSettings, applyPackImplies, HOUSE_RULES, PACKS, DECK_PACKS, ADDITIVE_PACKS, COSMETIC_PACKS } = require('../server/game/packs');
 const { buildDeck } = require('../server/game/cards');
 
 let failures = 0;
@@ -336,8 +336,8 @@ function testSettingsValidation() {
 
   const s2 = validateSettings({ deckPack: 'bogus' });
   assert(s2.deckPack === 'classic', 'bogus deckPack falls back to classic');
-  const s3 = validateSettings({ packs: ['winter', 'evil', 'party'] });
-  assert(s3.packs.includes('winter') && s3.packs.includes('party') && !s3.packs.includes('evil'), 'pack filtering');
+  const s3 = validateSettings({ packs: ['nebula', 'evil', 'party'] });
+  assert(s3.packs.includes('nebula') && s3.packs.includes('party') && !s3.packs.includes('evil'), 'pack filtering');
   console.log('  ✓');
 }
 
@@ -622,17 +622,21 @@ function testLockedFixes() {
 
 function testCosmeticThemeExclusive() {
   console.log('• cosmetic themes: one at a time');
-  const one = validateSettings({ packs: ['winter'] });
-  assert(one.packs.includes('winter'), 'single cosmetic theme kept');
-  const multi = validateSettings({ packs: ['winter', 'entity', 'party'] });
-  assert(multi.packs.includes('entity') && !multi.packs.includes('winter'), 'last cosmetic theme wins, earlier dropped');
+  assert(COSMETIC_PACKS.length === 6, 'six cosmetic themes in the lineup');
+  for (const t of COSMETIC_PACKS) {
+    assert(validateSettings({ packs: [t] }).packs.includes(t), `theme kept: ${t}`);
+  }
+  const one = validateSettings({ packs: ['nebula'] });
+  assert(one.packs.includes('nebula'), 'single cosmetic theme kept');
+  const multi = validateSettings({ packs: ['nebula', 'royal', 'party'] });
+  assert(multi.packs.includes('royal') && !multi.packs.includes('nebula'), 'last cosmetic theme wins, earlier dropped');
   assert(multi.packs.includes('party'), 'additive packs unaffected by theme exclusivity');
-  const reversed = validateSettings({ packs: ['entity', 'brawlhalla'] });
-  assert(reversed.packs.includes('brawlhalla') && !reversed.packs.includes('entity'), 'theme exclusivity follows selection order');
-  const g = new Game(validateSettings({ deckPack: 'classic', packs: ['winter', 'shovelknight'] }),
+  const reversed = validateSettings({ packs: ['royal', 'beach'] });
+  assert(reversed.packs.includes('beach') && !reversed.packs.includes('royal'), 'theme exclusivity follows selection order');
+  const g = new Game(validateSettings({ deckPack: 'classic', packs: ['nebula', 'sakura'] }),
     [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }]);
   const snap = g.snapshotFor('p1');
-  assert(snap.settings.packs.length === 1 && snap.settings.packs[0] === 'shovelknight', 'snapshot carries exactly one theme');
+  assert(snap.settings.packs.length === 1 && snap.settings.packs[0] === 'sakura', 'snapshot carries exactly one theme');
   console.log('  ✓');
 }
 

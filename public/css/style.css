@@ -195,7 +195,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .theme-swatch::before {
   content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 20px;
   margin: -11px 0 0 -17px; border-radius: 3px; border: 1.5px solid #f5f5f5;
-  background: linear-gradient(145deg, #ff6b6b, #c0392b); transform: rotate(-8deg);
+  background: var(--back-bg, linear-gradient(145deg, #ff6b6b, #c0392b)); transform: rotate(-8deg);
 }
 .theme-swatch::after {
   content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 20px;
@@ -241,29 +241,64 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   background: var(--felt-bg);
   overflow: hidden;
 }
-.game-table.theme-winter, .theme-swatch.theme-winter {
+body.theme-nebula, .game-table.theme-nebula, .theme-swatch.theme-nebula {
   --felt-bg:
-    radial-gradient(circle, rgba(255,255,255,.9) 1.1px, rgba(255,255,255,0) 2px) 0 0 / 36px 36px,
-    radial-gradient(circle, rgba(255,255,255,.55) 1.5px, rgba(255,255,255,0) 2.6px) 15px 21px / 54px 54px,
-    radial-gradient(ellipse 90% 70% at 50% 40%, #2b5a7d 0%, #1a3a52 55%, #0c2233 100%);
+    radial-gradient(circle, rgba(255,255,255,.85) 1px, rgba(255,255,255,0) 1.9px) 0 0 / 38px 38px,
+    radial-gradient(circle, rgba(255,255,255,.45) 1.4px, rgba(255,255,255,0) 2.4px) 19px 27px / 57px 57px,
+    radial-gradient(ellipse 45% 35% at 22% 28%, rgba(150,110,255,.28), rgba(150,110,255,0) 70%),
+    radial-gradient(ellipse 50% 40% at 80% 70%, rgba(70,140,255,.22), rgba(70,140,255,0) 70%),
+    radial-gradient(ellipse 90% 70% at 50% 40%, #2c2560 0%, #1a1440 55%, #0e0a28 100%);
+  --back-bg: linear-gradient(145deg, #3b2d8f, #241a5e);
+  --back-oval: rgba(240,238,255,.95);
+  --back-ink: #4b2ea6;
 }
-.game-table.theme-brawlhalla, .theme-swatch.theme-brawlhalla {
+body.theme-aurora, .game-table.theme-aurora, .theme-swatch.theme-aurora {
   --felt-bg:
-    radial-gradient(circle at 50% 42%, rgba(255,170,60,.16) 0 80px, rgba(255,170,60,0) 140px),
-    repeating-radial-gradient(circle at 50% 42%, rgba(255,255,255,0) 0 64px, rgba(255,255,255,.06) 64px 66px),
-    radial-gradient(ellipse 90% 70% at 50% 40%, #3a2a63 0%, #241a47 55%, #150f2c 100%);
+    radial-gradient(ellipse 70% 34% at 30% 12%, rgba(46,255,170,.20), rgba(46,255,170,0) 70%),
+    radial-gradient(ellipse 65% 32% at 72% 20%, rgba(160,110,255,.18), rgba(160,110,255,0) 70%),
+    radial-gradient(circle, rgba(255,255,255,.5) 1.1px, rgba(255,255,255,0) 2px) 12px 18px / 46px 46px,
+    radial-gradient(ellipse 90% 70% at 50% 40%, #14524e 0%, #0c383f 55%, #06222b 100%);
+  --back-bg: linear-gradient(145deg, #0e7c86, #5b3a8e);
+  --back-oval: rgba(235,255,250,.95);
+  --back-ink: #0b6e7a;
 }
-.game-table.theme-shovelknight, .theme-swatch.theme-shovelknight {
+body.theme-beach, .game-table.theme-beach, .theme-swatch.theme-beach {
   --felt-bg:
-    repeating-conic-gradient(rgba(255,214,140,.08) 0% 25%, rgba(0,0,0,.16) 0% 50%) 0 0 / 30px 30px,
-    radial-gradient(ellipse 90% 70% at 50% 40%, #5a3d16 0%, #3d2a14 55%, #241706 100%);
+    radial-gradient(ellipse 55% 40% at 50% 22%, rgba(255,190,90,.45), rgba(255,190,90,0) 70%),
+    repeating-linear-gradient(rgba(255,255,255,.035) 0 6px, rgba(255,255,255,0) 6px 15px),
+    radial-gradient(ellipse 95% 80% at 50% 30%, #eaa15f 0%, #cf6b4a 45%, #0f4c52 100%);
+  --back-bg: linear-gradient(160deg, #f9a826, #e17055 60%, #d63031);
+  --back-oval: #fff4e0;
+  --back-ink: #d35400;
 }
-.game-table.theme-entity, .theme-swatch.theme-entity {
+body.theme-sakura, .game-table.theme-sakura, .theme-swatch.theme-sakura {
   --felt-bg:
-    radial-gradient(ellipse 45% 30% at 16% 20%, rgba(168,140,220,.17), rgba(168,140,220,0) 70%),
-    radial-gradient(ellipse 50% 35% at 84% 74%, rgba(140,110,200,.14), rgba(140,110,200,0) 70%),
-    radial-gradient(ellipse 42% 28% at 80% 16%, rgba(190,170,240,.11), rgba(190,170,240,0) 70%),
-    radial-gradient(ellipse 90% 70% at 50% 40%, #241c38 0%, #171126 55%, #0d0918 100%);
+    radial-gradient(circle, rgba(255,183,213,.55) 1.6px, rgba(255,183,213,0) 3px) 0 0 / 40px 40px,
+    radial-gradient(circle, rgba(255,214,232,.4) 2.2px, rgba(255,214,232,0) 4px) 23px 14px / 64px 64px,
+    radial-gradient(ellipse 90% 70% at 50% 40%, #8e3a5c 0%, #6d2a49 55%, #471b31 100%);
+  --back-bg: linear-gradient(145deg, #fd79a8, #e84393);
+  --back-oval: #fff0f6;
+  --back-ink: #c2185b;
+}
+body.theme-neon, .game-table.theme-neon, .theme-swatch.theme-neon {
+  --felt-bg:
+    repeating-linear-gradient(rgba(0,210,255,.05) 0 1px, rgba(0,210,255,0) 1px 34px),
+    repeating-linear-gradient(90deg, rgba(255,45,149,.05) 0 1px, rgba(255,45,149,0) 1px 34px),
+    radial-gradient(ellipse 45% 35% at 18% 18%, rgba(255,45,149,.20), rgba(255,45,149,0) 70%),
+    radial-gradient(ellipse 45% 35% at 84% 80%, rgba(0,210,255,.18), rgba(0,210,255,0) 70%),
+    radial-gradient(ellipse 90% 70% at 50% 40%, #131a38 0%, #0c1128 55%, #070a1a 100%);
+  --back-bg: linear-gradient(145deg, #141a33, #0b0f22);
+  --back-oval: #0f1730;
+  --back-ink: #00e5ff;
+}
+body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
+  --felt-bg:
+    radial-gradient(circle, rgba(255,205,90,.13) 1.5px, rgba(255,205,90,0) 3px) 0 0 / 30px 30px,
+    radial-gradient(ellipse 60% 45% at 50% 30%, rgba(255,190,60,.15), rgba(255,190,60,0) 70%),
+    radial-gradient(ellipse 90% 70% at 50% 40%, #6d1f2c 0%, #521624 55%, #360c17 100%);
+  --back-bg: linear-gradient(145deg, #7b2233, #4a1220);
+  --back-oval: #f7e8c9;
+  --back-ink: #7b2233;
 }
 
 .game-table::before {
@@ -483,12 +518,12 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   font-weight: 900; color: rgba(255,255,255,.9); text-shadow: 0 1px 2px rgba(0,0,0,.4);
 }
 .card.back {
-  background: linear-gradient(145deg, #e74c3c, #c0392b);
+  background: var(--back-bg, linear-gradient(145deg, #e74c3c, #c0392b));
   border-color: #fff;
 }
-.card.back::before { background: rgba(255,255,255,.95); }
+.card.back::before { background: var(--back-oval, rgba(255,255,255,.95)); }
 .card.back span {
-  font-weight: 900; font-style: italic; color: #c0392b;
+  font-weight: 900; font-style: italic; color: var(--back-ink, #c0392b);
   font-size: calc(var(--card-w) * .3); transform: rotate(-18deg);
   text-shadow: none; z-index: 1; position: relative;
 }
@@ -731,7 +766,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   border-radius: 6px; z-index: 300; pointer-events: none;
   background:
     radial-gradient(ellipse at center, rgba(255,255,255,.16) 0%, transparent 60%),
-    repeating-linear-gradient(45deg, #7b1e26 0 6px, #92252f 6px 12px);
+    var(--back-bg, repeating-linear-gradient(45deg, #7b1e26 0 6px, #92252f 6px 12px));
   border: 2px solid rgba(255,255,255,.85);
   box-shadow: 0 6px 16px rgba(0,0,0,.5);
   will-change: transform, opacity;

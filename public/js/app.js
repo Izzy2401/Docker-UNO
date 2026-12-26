@@ -1150,12 +1150,18 @@
     startTimerTick();
   }
 
+  const THEME_IDS = ['nebula', 'aurora', 'beach', 'sakura', 'neon', 'royal'];
+
   function applyTheme() {
     const table = $('#game-table');
     table.className = 'game-table';
+    document.body.classList.remove(...THEME_IDS.map((t) => 'theme-' + t));
     const packs = (state.settings && state.settings.packs) || [];
-    for (const t of ['winter', 'brawlhalla', 'shovelknight', 'entity']) {
-      if (packs.includes(t)) table.classList.add('theme-' + t);
+    for (const t of THEME_IDS) {
+      if (packs.includes(t)) {
+        table.classList.add('theme-' + t);
+        document.body.classList.add('theme-' + t); // card backs theme everywhere (fans, flyers, piles)
+      }
     }
   }
 
