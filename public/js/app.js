@@ -23,10 +23,12 @@
   const $$ = (sel) => [...document.querySelectorAll(sel)];
 
   function show(screen) {
-    for (const id of ['home', 'lobby', 'game']) {
+    for (const id of ['home', 'lobby', 'game', 'browse']) {
       $('#screen-' + id).hidden = id !== screen;
     }
     if (screen !== 'game') stopTimerTick();
+    if (screen === 'browse') startBrowsePoll(); else stopBrowsePoll();
+    if (screen === 'home') updateRejoinBtn();
   }
 
   function toast(msg, kind = '') {
@@ -209,8 +211,12 @@
           playerId: msg.playerId,
           name: msg.name,
           hostId: msg.hostId,
+          spectating: !!msg.spectating,
         };
         saveSession();
+        try {
+          localStorage.setItem('uno-last-room', JSON.stringify({ code: msg.code, token: msg.token, spectating: !!msg.spectating }));
+        } catch (_) { /* storage unavailable */ }
         setReconnectBanner(false);
         $$('#lobby-code, #game-code').forEach((el) => { el.textContent = msg.code; });
         break;
@@ -493,6 +499,24 @@
       e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
 
+    $('#btn-browse').onclick = () => show('browse');
+    $('#btn-quick').onclick = () => quickPlay();
+    $('#btn-rejoin').onclick = () => rejoinLast();
+    updateRejoinBtn();
+
+    $('#btn-browse-back').onclick = () => show('home');
+    $('#btn-browse-refresh').onclick = () => refreshBrowse();
+    $('#btn-browse-create').onclick = () => { show('home'); $('#btn-create').click(); };
+    $('#browse-search').addEventListener('input', () => renderBrowse());
+    $('#browse-waiting').addEventListener('change', () => renderBrowse());
+
+    const roomParam = new URLSearchParams(location.search).get('room');
+    if (roomParam) {
+      const ci = $('#code-input');
+      if (ci) ci.value = roomParam.toUpperCase().slice(0, 5);
+      setTimeout(() => toast(`Room ${roomParam.toUpperCase()} — enter your name and tap Join.`), 400);
+    }
+
     const saved = sessionStorage.getItem('uno-session');
     if (saved) {
       try {
@@ -522,6 +546,169 @@
   /* ================= LOBBY ================= */
   function isHost() {
     return !!(session && lobby && session.hostId === session.playerId);
+  }
+
+  /* ---- public games dashboard ---- */
+  function storedName() {
+    const el = $('#name-input');
+    const n = ((el && el.value) || '').trim() || (localStorage.getItem('uno-name') || '').trim();
+    return n || null;
+  }
+
+  function lastRoom() {
+    try { return JSON.parse(localStorage.getItem('uno-last-room') || 'null'); } catch (_) { return null; }
+  }
+
+  function updateRejoinBtn() {
+    const btn = $('#btn-rejoin');
+    if (!btn) return;
+    const last = lastRoom();
+    btn.hidden = !(last && last.code);
+    if (last && last.code) btn.textContent = `↩ Rejoin room ${last.code}`;
+  }
+
+  function rejoinLast() {
+    const last = lastRoom();
+    if (!last || !last.code) return;
+    const name = storedName() || 'Player';
+    localStorage.setItem('uno-name', name);
+    send({ t: 'join', code: last.code, token: last.token, name, spectate: !!last.spectating });
+    toast(`Rejoining room ${last.code}…`);
+  }
+
+  async function quickPlay() {
+    const name = storedName();
+    if (!name) {
+      show('home');
+      toast('Enter your name first — then Quick Play finds you a game.', 'err');
+      const ni = $('#name-input');
+      if (ni) ni.focus();
+      return;
+    }
+    localStorage.setItem('uno-name', name);
+    try {
+      const r = await fetch('/api/rooms', { cache: 'no-store' });
+      const d = await r.json();
+      const open = (d.rooms || [])
+        .filter((x) => x.phase === 'waiting' && x.players < x.maxPlayers)
+        .sort((a, b) => b.players - a.players || a.createdAt - b.createdAt);
+      if (open.length) {
+        send({ t: 'join', code: open[0].code, name });
+        toast(`Joining room ${open[0].code} — ${open[0].host}'s game…`);
+        waitForLobby();
+        return;
+      }
+    } catch (_) { /* fall through to creating a room */ }
+    send({ t: 'create', name, settings: {} });
+    toast('No open public games — created a fresh room for you.');
+    waitForLobby();
+  }
+
+  let browseTimer = null;
+  let browseRooms = [];
+  let browseStats = null;
+
+  function startBrowsePoll() {
+    refreshBrowse();
+    if (!browseTimer) browseTimer = setInterval(refreshBrowse, 3000);
+  }
+
+  function stopBrowsePoll() {
+    if (browseTimer) { clearInterval(browseTimer); browseTimer = null; }
+  }
+
+  async function refreshBrowse() {
+    try {
+      const r = await fetch('/api/rooms', { cache: 'no-store' });
+      const d = await r.json();
+      browseRooms = d.rooms || [];
+      browseStats = d.stats || null;
+      renderBrowse();
+    } catch (_) { /* keep showing the last list */ }
+  }
+
+  function renderBrowse() {
+    const statsEl = $('#browse-stats');
+    const listEl = $('#browse-list');
+    const emptyEl = $('#browse-empty');
+    if (!listEl) return;
+    if (statsEl) {
+      statsEl.textContent = browseStats
+        ? `${browseStats.publicGames} public games · ${browseStats.waiting} waiting · ${browseStats.playing} in play · ${browseStats.playersOnline} players online`
+        : 'Loading public games…';
+    }
+    const q = (($('#browse-search') && $('#browse-search').value) || '').trim().toLowerCase();
+    const waitingOnly = !!($('#browse-waiting') && $('#browse-waiting').checked);
+    const rows = browseRooms.filter((r) => {
+      if (waitingOnly && r.phase !== 'waiting') return false;
+      if (q && !(r.code.toLowerCase().includes(q) || String(r.host).toLowerCase().includes(q))) return false;
+      return true;
+    });
+    listEl.innerHTML = '';
+    emptyEl.hidden = rows.length > 0;
+    listEl.hidden = rows.length === 0;
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'room-row';
+
+      const chip = document.createElement('span');
+      chip.className = 'room-code-chip';
+      chip.textContent = r.code;
+      row.appendChild(chip);
+
+      const meta = document.createElement('div');
+      meta.className = 'room-meta';
+      const hostLine = document.createElement('div');
+      hostLine.className = 'host-line';
+      hostLine.textContent = `${r.host}'s game`;
+      const sub = document.createElement('div');
+      sub.className = 'sub-line';
+      const specTxt = r.spectators ? ` · 👀 ${r.spectators} watching` : '';
+      sub.textContent = `${r.settingsLabel || ''} · 👥 ${r.players}/${r.maxPlayers}${specTxt}`;
+      meta.appendChild(hostLine);
+      meta.appendChild(sub);
+      row.appendChild(meta);
+
+      const badge = document.createElement('span');
+      const waiting = r.phase === 'waiting';
+      badge.className = 'badge ' + (waiting ? 'live-wait' : 'live-game');
+      badge.textContent = waiting ? 'Waiting' : r.phase === 'playing' ? `In game · R${r.roundNo}` : r.phase === 'roundEnd' ? 'Between rounds' : 'Finished';
+      row.appendChild(badge);
+
+      const btn = document.createElement('button');
+      if (waiting && r.players < r.maxPlayers) {
+        btn.className = 'btn primary small';
+        btn.textContent = 'Join';
+        btn.onclick = () => joinFromDashboard(r.code, false);
+      } else if (!waiting && r.phase !== 'gameEnd') {
+        btn.className = 'btn small';
+        btn.textContent = '👀 Watch';
+        btn.onclick = () => joinFromDashboard(r.code, true);
+      } else {
+        btn.className = 'btn small';
+        btn.textContent = 'Full';
+        btn.disabled = true;
+      }
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    }
+  }
+
+  function joinFromDashboard(code, spectate) {
+    const name = storedName();
+    if (!name) {
+      show('home');
+      const ci = $('#code-input');
+      if (ci) ci.value = code;
+      toast(`Enter your name first — then ${spectate ? 'watch' : 'join'} room ${code}.`, 'err');
+      const ni = $('#name-input');
+      if (ni) ni.focus();
+      return;
+    }
+    localStorage.setItem('uno-name', name);
+    send({ t: 'join', code, name, spectate: !!spectate });
+    toast(spectate ? `👀 Watching room ${code}…` : `Joining room ${code}…`);
+    waitForLobby();
   }
 
   function renderLobby() {
@@ -563,6 +750,26 @@
     renderChat();
     renderSettings();
     renderFooter();
+
+    const visBtn = $('#btn-visibility');
+    const visHint = $('#lobby-vis-hint');
+    if (visBtn) {
+      const pub = lobby.public !== false;
+      visBtn.textContent = pub ? '🌐 Public' : '🔒 Private';
+      visBtn.classList.toggle('is-public', pub);
+      visBtn.disabled = !isHost();
+      if (visHint) {
+        visHint.textContent = pub
+          ? (isHost() ? 'Listed on the public dashboard — tap to make it private.' : 'This room is listed on the public dashboard.')
+          : (isHost() ? 'Code-only room — tap to list it on the dashboard.' : 'Private room — joinable by code only.');
+      }
+    }
+    const specLine = $('#lobby-spectators');
+    if (specLine) {
+      const names = (lobby.spectators || []).map((s) => s.name);
+      specLine.textContent = names.length ? `👀 Watching: ${names.join(', ')}` : '';
+      specLine.hidden = names.length === 0;
+    }
   }
 
   function renderChat() {
@@ -697,6 +904,15 @@
     $('#target-score').onchange = pushSettings;
     $('#turn-timer').onchange = pushSettings;
     $('#btn-start').onclick = () => send({ t: 'start' });
+    $('#btn-visibility').onclick = () => {
+      if (!isHost() || !lobby) return;
+      send({ t: 'visibility', public: !(lobby.public !== false) });
+    };
+    $('#btn-invite').onclick = () => {
+      if (!lobby) return;
+      copyText(`${location.origin}/?room=${lobby.code}`);
+      toast('Invite link copied 📋 — share it anywhere.');
+    };
     $('#btn-leave-lobby').onclick = () => {
       send({ t: 'leave' });
       clearSession();
@@ -732,6 +948,7 @@
 
     $('#draw-pile').onclick = () => {
       if (!state) return;
+      if (!state.you) { err('👀 You are spectating — sit back and enjoy!'); return; }
       if (state.pending && state.pending.you) return;
       if (state.turnState && state.turnState.mayDraw) {
         send({ t: 'action', action: 'draw' });
@@ -1111,7 +1328,13 @@
   function renderHand(prev) {
     const root = $('#my-hand');
     root.innerHTML = '';
-    if (!state.you) return;
+    if (!state.you) {
+      // spectator view: no hand to render
+      const info = $('#my-info');
+      if (info) info.innerHTML = '<span class="chip hi">👀 Spectating</span>';
+      root.innerHTML = '<div class="spectator-note">👀 You are spectating this game</div>';
+      return;
+    }
     const sorted = sortHand(state.you.hand);
     const st = state.turnState;
 
@@ -1310,6 +1533,12 @@
         if (isHostInGame()) bar.appendChild(mkBtn('New game', '', () => send({ t: 'rematch' })));
         else bar.appendChild(disabledBtn('Waiting for host…'));
       }
+      return;
+    }
+
+    // spectators watch only — never offer them actions (point/curse/etc.)
+    if (!state.you) {
+      bar.appendChild(disabledBtn('👀 Spectating'));
       return;
     }
 
