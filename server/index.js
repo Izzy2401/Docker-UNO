@@ -18,7 +18,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
-app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', index: 'index.html' }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: 0, index: 'index.html' })); // revalidate every load so deploys appear instantly (ETag keeps it cheap)
 
 // metadata endpoint for the client (packs & rules catalogue)
 app.get('/api/meta', (_req, res) => {

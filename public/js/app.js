@@ -408,7 +408,7 @@
     const from = pile.getBoundingClientRect();
     if (!from.width) return;
     const mine = job.seat === mySeat();
-    const target = mine ? $('.hand-area') : document.querySelector('.opp[data-seat="' + job.seat + '"]');
+    const target = mine ? ($('#my-hand') || $('.hand-area')) : document.querySelector('.opp[data-seat="' + job.seat + '"]');
     if (!target) return;
     const toRect = target.getBoundingClientRect();
     const fromX = from.left + from.width / 2;
@@ -426,12 +426,15 @@
     const midX = Math.round(dx * 0.5);
     const midY = Math.round(dy * 0.5 - 65);
     const midT = 'translate(' + midX + 'px, ' + midY + 'px) rotate(' + Math.round(rot / 2) + 'deg) scale(0.92)';
-    const endT = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) rotate(' + rot + 'deg) scale(0.55)';
+    // your own draws land big and face-up in your hand (like Discard All placements);
+    // opponents' backs arc to their tile
+    const endScale = job.face ? 0.88 : 0.55;
+    const endT = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) rotate(' + rot + 'deg) scale(' + endScale + ')';
     const anim = fly.animate([
       { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
       { transform: midT, opacity: 1, offset: 0.5 },
-      { transform: endT, opacity: 0.9 },
-    ], { duration: 560, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+      { transform: endT, opacity: 1 },
+    ], { duration: job.face ? 640 : 560, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
     anim.onfinish = () => fly.remove();
     setTimeout(() => fly.remove(), 2000);
     if (job.face) {
@@ -1278,6 +1281,15 @@
       orb.classList.remove('pulse');
       void orb.offsetWidth;
       orb.classList.add('pulse');
+      // ring the top card itself in the active colour so wild picks are obvious at a glance
+      const dp = $('#discard-pile');
+      if (dp) dp.style.setProperty('--active-c', newColor);
+      const slotEl = $('#top-card');
+      if (slotEl) {
+        slotEl.classList.remove('top-pop');
+        void slotEl.offsetWidth;
+        slotEl.classList.add('top-pop');
+      }
     }
 
     const bits = [];
@@ -1570,7 +1582,7 @@
     if (face.kind !== 'wild') return false;
     if (state.settings.deckPack === 'allWild') return false;
     const keepColor = ['cominThrough', 'explosiveResults', 'hurryUp', 'crossFade', 'getDown',
-      'hotNumber', 'danceMachine', 'dragon', 'escape', 'pointTaken', 'flip'];
+      'hotNumber', 'danceMachine', 'dragon', 'escape', 'pointTaken', 'flip', 'colorRoulette'];
     if (keepColor.includes(face.value)) return false;
     if (face.value === 'littleHelp') {
       const top = state.top;

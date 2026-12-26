@@ -102,7 +102,7 @@ function drawValue(f) {
 
 const KEEP_COLOR = new Set([
   'cominThrough', 'explosiveResults', 'hurryUp', 'crossFade', 'getDown',
-  'hotNumber', 'danceMachine', 'dragon', 'escape', 'pointTaken', 'flip',
+  'hotNumber', 'danceMachine', 'dragon', 'escape', 'pointTaken', 'flip', 'colorRoulette',
 ]);
 
 class Game {
@@ -1430,6 +1430,7 @@ class Game {
       p.stats.penaltyCards += n;
     }
     if (this.phase !== 'playing') { this.pending = null; return; }
+    if (!pend.then) this.color = color; // card roulette: the drawer's pick becomes the active colour
 
     if (pend.then === 'challenge') {
       this.pending = null;
