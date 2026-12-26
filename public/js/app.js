@@ -276,6 +276,8 @@
       renderGame(prev);
       detectSounds(prev, s);
       updateDirRing(s, prev);
+      processFx(s);
+      checkRoulettePrompt(prev, s);
       // close results modal when a new round starts
       if (s.phase === 'playing' && !$('#modal-root').hidden && seenResultsKey && $('#modal').dataset.kind === 'results') {
         closeModal();
@@ -380,51 +382,72 @@
     }
   }
 
-  /* ---- draw flyers: one card-back per card drawn, per player ---- */
-  /* ---- draw flyers: cards visibly fly from the draw pile to whoever drew.
+  /* ---- draw flyers: cards visibly fly from the draw pile to whoever drew,
+         ONE BY ONE through a queue so every draw is easy to follow.
          Your own cards land face-up; opponents show card backs. ---- */
-  function detectDrawFlyers(prev, s) {
-    if (!prev || !s.players) return;
-    if (prev.phase !== s.phase || prev.roundNo !== s.roundNo) return; // deal/round start
+  const flyQueue = [];
+  let flyBusy = false;
+  let lastFxId = 0;
+
+  function enqueueDrawFly(seat, face) {
+    flyQueue.push({ seat, face });
+    pumpFlyQueue();
+  }
+
+  function pumpFlyQueue() {
+    if (flyBusy || !flyQueue.length) return;
+    flyBusy = true;
+    const job = flyQueue.shift();
+    spawnDrawFly(job);
+    setTimeout(() => { flyBusy = false; pumpFlyQueue(); }, 190);
+  }
+
+  function spawnDrawFly(job) {
     const pile = $('#draw-pile');
     if (!pile) return;
     const from = pile.getBoundingClientRect();
     if (!from.width) return;
+    const mine = job.seat === mySeat();
+    const target = mine ? $('.hand-area') : document.querySelector('.opp[data-seat="' + job.seat + '"]');
+    if (!target) return;
+    const toRect = target.getBoundingClientRect();
     const fromX = from.left + from.width / 2;
     const fromY = from.top + from.height / 2;
-
-    function spawn(toRect, face, i) {
-      const fly = document.createElement('div');
-      fly.className = 'draw-flyer' + (face ? ' face-flyer' : '');
-      document.body.appendChild(fly);
-      const fw = fly.offsetWidth || 36;
-      const fh = fly.offsetHeight || 52;
-      fly.style.left = (fromX - fw / 2) + 'px';
-      fly.style.top = (fromY - fh / 2) + 'px';
-      const dx = (toRect.left + toRect.width / 2) - fromX + (Math.random() * 26 - 13);
-      const dy = (toRect.top + toRect.height / 2) - fromY + (Math.random() * 16 - 8);
-      const rot = Math.round(Math.random() * 36 - 18);
-      const midX = Math.round(dx * 0.5);
-      const midY = Math.round(dy * 0.5 - 65);
-      const midT = 'translate(' + midX + 'px, ' + midY + 'px) rotate(' + Math.round(rot / 2) + 'deg) scale(0.92)';
-      const endT = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) rotate(' + rot + 'deg) scale(0.55)';
-      const anim = fly.animate([
-        { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
-        { transform: midT, opacity: 1, offset: 0.5 },
-        { transform: endT, opacity: 0.9 },
-      ], { duration: 560, delay: i * 60, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
-      anim.onfinish = () => fly.remove();
-      setTimeout(() => fly.remove(), 2000);
-      if (face) {
-        // flip over to the real card face mid-flight
-        setTimeout(() => {
-          if (!document.body.contains(fly)) return;
-          fly.classList.add('revealed');
-          fly.innerHTML = '';
-          fly.appendChild(CardArt.el(face));
-        }, i * 60 + 250);
-      }
+    const fly = document.createElement('div');
+    fly.className = 'draw-flyer' + (job.face ? ' face-flyer' : '');
+    document.body.appendChild(fly);
+    const fw = fly.offsetWidth || 36;
+    const fh = fly.offsetHeight || 52;
+    fly.style.left = (fromX - fw / 2) + 'px';
+    fly.style.top = (fromY - fh / 2) + 'px';
+    const dx = (toRect.left + toRect.width / 2) - fromX + (Math.random() * 26 - 13);
+    const dy = (toRect.top + toRect.height / 2) - fromY + (Math.random() * 16 - 8);
+    const rot = Math.round(Math.random() * 36 - 18);
+    const midX = Math.round(dx * 0.5);
+    const midY = Math.round(dy * 0.5 - 65);
+    const midT = 'translate(' + midX + 'px, ' + midY + 'px) rotate(' + Math.round(rot / 2) + 'deg) scale(0.92)';
+    const endT = 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) rotate(' + rot + 'deg) scale(0.55)';
+    const anim = fly.animate([
+      { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+      { transform: midT, opacity: 1, offset: 0.5 },
+      { transform: endT, opacity: 0.9 },
+    ], { duration: 560, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+    anim.onfinish = () => fly.remove();
+    setTimeout(() => fly.remove(), 2000);
+    if (job.face) {
+      // flip over to the real card face mid-flight
+      setTimeout(() => {
+        if (!document.body.contains(fly)) return;
+        fly.classList.add('revealed');
+        fly.innerHTML = '';
+        fly.appendChild(CardArt.el(job.face));
+      }, 250);
     }
+  }
+
+  function detectDrawFlyers(prev, s) {
+    if (!prev || !s.players) return;
+    if (prev.phase !== s.phase || prev.roundNo !== s.roundNo) return; // deal/round start
 
     for (const p of s.players) {
       const pp = (prev.players || []).find((q) => q.seat === p.seat);
@@ -439,12 +462,74 @@
       const grew = p.handCount - pp.handCount;
       const count = faces ? faces.length : grew;
       if (count <= 0) continue;
-      const target = mine ? $('.hand-area') : document.querySelector('.opp[data-seat="' + p.seat + '"]');
-      if (!target) continue;
-      const to = target.getBoundingClientRect();
-      const n = Math.min(count, 8);
-      for (let i = 0; i < n; i++) spawn(to, faces ? faces[i] : null, i);
+      const n = Math.min(count, 16); // cap the show for mega-draws; the rest still arrive
+      for (let i = 0; i < n; i++) enqueueDrawFly(p.seat, faces ? faces[i] : null);
     }
+  }
+
+  /* ---- engine fx events (e.g. Discard All placements) ---- */
+  function processFx(s) {
+    if (!s || !s.fx || !s.fx.length) return;
+    for (const fx of s.fx) {
+      if (!fx || fx.id <= lastFxId) continue;
+      lastFxId = fx.id;
+      if (fx.kind === 'dropAll') animateDropAll(fx);
+    }
+  }
+
+  // Discard-All: the actor places each discarded card onto the pile, one by one.
+  function animateDropAll(fx) {
+    const cards = (fx.cards || []).slice(0, 20);
+    if (!cards.length) return;
+    const mine = fx.seat === mySeat();
+    const fromEl = mine ? $('.hand-area') : document.querySelector('.opp[data-seat="' + fx.seat + '"]');
+    const toEl = $('#discard-pile');
+    if (!fromEl || !toEl) return;
+    const from = fromEl.getBoundingClientRect();
+    const to = toEl.getBoundingClientRect();
+    if (!from.width || !to.width) return;
+    const fromX = from.left + from.width / 2;
+    const fromY = from.top + from.height / 2 - 20;
+    const toX = to.left + to.width / 2;
+    const toY = to.top + to.height / 2;
+    cards.forEach((face, i) => {
+      const fly = document.createElement('div');
+      fly.className = 'draw-flyer drop-flyer';
+      fly.appendChild(CardArt.el(face));
+      document.body.appendChild(fly);
+      const fw = fly.offsetWidth || 36;
+      const fh = fly.offsetHeight || 52;
+      fly.style.left = (fromX - fw / 2) + 'px';
+      fly.style.top = (fromY - fh / 2) + 'px';
+      const dx = (toX - fromX) + (Math.random() * 30 - 15);
+      const dy = (toY - fromY) + (Math.random() * 20 - 10);
+      const rot = Math.round(Math.random() * 24 - 12);
+      const anim = fly.animate([
+        { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+        { transform: `translate(${Math.round(dx * 0.55)}px, ${Math.round(dy * 0.55 - 55)}px) rotate(${Math.round(rot / 2)}deg) scale(0.95)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) rotate(${rot}deg) scale(0.8)`, opacity: 1 },
+      ], { duration: 470, delay: i * 240, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+      anim.onfinish = () => fly.remove();
+      setTimeout(() => fly.remove(), 4000);
+    });
+    sfx.play();
+  }
+
+  /* ---- roulette colour prompts (the drawer picks their colour) ---- */
+  function promptRouletteColour(p) {
+    openColorModal(
+      p.type === 'roulette' ? '🎡 Roulette — pick the colour you will draw until!' : '🌈 Draw until a colour — pick yours!',
+      (color) => {
+        if (p.type === 'roulette') send({ t: 'action', action: 'choose', kind: 'roulette', color });
+        else send({ t: 'action', action: 'respond', kind: 'pickColor', color });
+      });
+  }
+
+  function checkRoulettePrompt(prev, s) {
+    const p = s && s.pending;
+    if (!p || !p.you || p.type !== 'roulette') return; // colour-pick draw penalties use the action-bar button (challenge stays available)
+    if (prev && prev.pending && prev.pending.deadline === p.deadline) return; // already prompted for this step
+    promptRouletteColour(p);
   }
   /* ================= HOME ================= */
   function initHome() {
@@ -711,6 +796,22 @@
     waitForLobby();
   }
 
+  function renderVisibility() {
+    const visBtn = $('#btn-visibility');
+    const visHint = $('#lobby-vis-hint');
+    if (!visBtn || !lobby) return;
+    const pub = lobby.public !== false;
+    visBtn.textContent = pub ? '🌐 Public' : '🔒 Private';
+    visBtn.classList.toggle('is-public', pub);
+    visBtn.disabled = !isHost();
+    visBtn.title = pub ? 'Public room — click to make it private' : 'Private room — click to list it on the dashboard';
+    if (visHint) {
+      visHint.textContent = pub
+        ? (isHost() ? 'Listed on the public dashboard — tap the pill to make it private.' : 'This room is listed on the public dashboard.')
+        : (isHost() ? 'Code-only room — tap the pill to list it on the dashboard.' : 'Private room — joinable by code only.');
+    }
+  }
+
   function renderLobby() {
     if (!lobby) return;
     $$('#lobby-code, #game-code').forEach((el) => { el.textContent = lobby.code; });
@@ -751,19 +852,7 @@
     renderSettings();
     renderFooter();
 
-    const visBtn = $('#btn-visibility');
-    const visHint = $('#lobby-vis-hint');
-    if (visBtn) {
-      const pub = lobby.public !== false;
-      visBtn.textContent = pub ? '🌐 Public' : '🔒 Private';
-      visBtn.classList.toggle('is-public', pub);
-      visBtn.disabled = !isHost();
-      if (visHint) {
-        visHint.textContent = pub
-          ? (isHost() ? 'Listed on the public dashboard — tap to make it private.' : 'This room is listed on the public dashboard.')
-          : (isHost() ? 'Code-only room — tap to list it on the dashboard.' : 'Private room — joinable by code only.');
-      }
-    }
+    renderVisibility();
     const specLine = $('#lobby-spectators');
     if (specLine) {
       const names = (lobby.spectators || []).map((s) => s.name);
@@ -906,7 +995,11 @@
     $('#btn-start').onclick = () => send({ t: 'start' });
     $('#btn-visibility').onclick = () => {
       if (!isHost() || !lobby) return;
-      send({ t: 'visibility', public: !(lobby.public !== false) });
+      const next = !(lobby.public !== false);
+      lobby.public = next; // optimistic flip — the server broadcast confirms it
+      renderVisibility();
+      send({ t: 'visibility', public: next });
+      toast(next ? '🌐 Room is now public — visible on the dashboard.' : '🔒 Room is now private — code only.');
     };
     $('#btn-invite').onclick = () => {
       if (!lobby) return;
@@ -1050,9 +1143,6 @@
         handInfo.className = 'uno-count';
       } else handInfo.textContent = `${p.handCount}🃏`;
       sub.appendChild(handInfo);
-      const sc = document.createElement('span');
-      sc.textContent = `${p.score}pts`;
-      sub.appendChild(sc);
 
       if (p.god) {
         const g = document.createElement('span');
@@ -1151,7 +1241,8 @@
     } else if (state.pending) {
       const pp = state.pending;
       const nm = state.players[pp.seat] ? state.players[pp.seat].name : 'Someone';
-      if (pp.type === 'draw') banner.textContent = pp.untilColor ? nm + ' must draw until ' + pp.untilColor + '…' : nm + ' faces +' + (pp.amount != null ? pp.amount : '?') + ' — deciding…';
+      if (pp.type === 'draw') banner.textContent = pp.needsColorPick ? nm + ' is picking a colour to draw until…' : pp.untilColor ? nm + ' must draw until ' + pp.untilColor + '…' : nm + ' faces +' + (pp.amount != null ? pp.amount : '?') + ' — deciding…';
+      else if (pp.type === 'roulette') banner.textContent = nm + ' is picking a Roulette colour…' + (pp.queueLeft ? ' (' + pp.queueLeft + ' more to draw)' : '');
       else if (pp.type === 'swap7') banner.textContent = nm + ' is picking who to swap hands with…';
       else if (pp.type === 'point') banner.textContent = 'Point Taken — everyone is pointing…';
       else if (pp.type === 'curse') banner.textContent = nm + ' is cursed — discard or draw…';
@@ -1210,10 +1301,11 @@
   function pendingTitle(p) {
     switch (p.type) {
       case 'draw':
-        return p.untilColor ? `Draw until ${p.untilColor}!` : `Face +${p.amount} — respond!`;
+        return p.needsColorPick ? '🌈 Pick the colour you draw until!' : p.untilColor ? `Draw until ${p.untilColor}!` : `Face +${p.amount} — respond!`;
       case 'point': return 'POINT TAKEN — pick someone!';
       case 'curse': return "Typhon's Curse — discard or draw!";
       case 'swap7': return '7-0 — swap hands with someone!';
+      case 'roulette': return '🎡 Roulette — pick the colour you draw until!';
       default: return '…';
     }
   }
@@ -1551,7 +1643,10 @@
     // response pending
     if (state.pending) {
       const p = state.pending;
-      if (p.you && p.type === 'draw') {
+      if ((p.type === 'roulette' || p.needsColorPick) && p.you) {
+        bar.appendChild(mkBtn('🎨 Pick your colour — you draw until you pull it', 'primary', () => promptRouletteColour(p)));
+        if (p.canChallenge) bar.appendChild(mkBtn('Challenge!', 'danger', () => send({ t: 'action', action: 'respond', kind: 'challenge' })));
+      } else if (p.you && p.type === 'draw') {
         const stackOk = p.canStack && state.stackableIds && state.stackableIds.length > 0;
         const skipOk = p.canSkipFlip && state.skipFlipIds && state.skipFlipIds.length > 0;
         const deflectOk = p.canDeflect && state.deflectIds && state.deflectIds.length > 0;

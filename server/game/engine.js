@@ -138,6 +138,8 @@ class Game {
     }));
     this.phase = 'playing';
     this.log = [];
+    this._fx = []; // transient animation events for clients (e.g. Discard All placements)
+    this._fxSeq = 0;
     this.results = null;
     this.gameWinner = null;
     this.link = null;
@@ -168,6 +170,11 @@ class Game {
   /* ---------------------------------------------------------------- */
   /* Logging & helpers                                                 */
   /* ---------------------------------------------------------------- */
+  recordFx(fx) {
+    this._fx.push(Object.assign({ id: ++this._fxSeq, ts: Date.now() }, fx));
+    if (this._fx.length > 12) this._fx.splice(0, this._fx.length - 12);
+  }
+
   logEvent(text) {
     this.log.push({ text, ts: Date.now() });
     if (this.log.length > 80) this.log.splice(0, this.log.length - 80);
@@ -809,7 +816,7 @@ class Game {
       case 'wildDrawColor': {
         const t = nextSeat();
         this.pending = {
-          type: 'draw', seat: t, amount: null, untilColor: this.color,
+          type: 'draw', seat: t, amount: null, untilColor: null, needsColorPick: true,
           source: seat, at: Date.now(), deadline: Date.now() + RESPONSE_MS,
           challenge: {
             kind: 'wdColor', offender: seat,
@@ -821,23 +828,29 @@ class Game {
           },
           stackable: false,
         };
-        this.logEvent(`${this.players[t].name} must draw until ${colorName(this.color)}.`);
+        this.logEvent(`${this.players[t].name} picks a colour, then draws until they pull it!`);
         this.current = t;
         return;
       }
 
       case 'colorRoulette': {
-        // Official No Mercy rules: the player who plays it already chose
-        // the colour (this.color, set from the wild pick at play time);
-        // every other active player draws until they hold that colour.
-        // One pick total, resolves immediately — no pending.
-        const color = this.color;
-        this.logEvent(`${this.players[seat].name} spins the Color Roulette on ${colorName(color)}!`);
-        for (const i of this.activeSeats()) {
-          if (i === seat) continue;
-          const n = this.drawUntilColor(i, color);
-          if (n) this.logEvent(`${this.players[i].name} draws ${n} for the Roulette.`);
-          if (this.phase !== 'playing') return;
+        // Every other active player, in turn, picks the colour THEY draw
+        // until (the drawer's choice, not the actor's) and draws until
+        // they pull it. Sequential pendings keep each draw watchable.
+        const act = this.activeSeats();
+        const victims = [];
+        for (let k = 1; k <= this.players.length; k++) {
+          const i = this.wrap(seat + this.dir * k);
+          if (i === seat) break;
+          if (act.includes(i)) victims.push(i);
+        }
+        this.logEvent(`${this.players[seat].name} spins the Wild Color Roulette — everyone else picks a colour and draws until they pull it!`);
+        if (victims.length) {
+          this.pending = {
+            type: 'roulette', seat: victims[0], queue: victims.slice(1), by: seat,
+            countPenalty: true, at: Date.now(), deadline: Date.now() + RESPONSE_MS,
+          };
+          this.current = victims[0];
         }
         return;
       }
@@ -890,6 +903,10 @@ class Game {
         if (toss.length) {
           this.discard.splice(this.discard.length - 1, 0, ...toss);
           this.logEvent(`${this.players[seat].name} discards ${toss.length} more ${colorName(f.color)} card${toss.length > 1 ? 's' : ''}.`);
+          this.recordFx({
+            kind: 'dropAll', seat, color: f.color,
+            cards: toss.map((c) => Object.assign({}, this.face(c), { rawId: c.id })),
+          });
         }
         return;
       }
@@ -1249,12 +1266,23 @@ class Game {
     if (pend.type === 'point') return this.respondPoint(seat, opts);
     if (pend.type === 'curse') return this.respondCurse(seat, kind, opts);
     if (pend.type === 'swap7') return this.resolveSwap7(seat, opts.target);
+    if (pend.type === 'roulette') return this.respondRoulette(seat, opts);
     if (pend.type !== 'draw') throw new err('Cannot respond now.');
     if (pend.seat !== seat) throw new err('You are not the player facing this penalty.');
 
     const p = this.players[seat];
 
-    if (kind === 'accept') return this.resolvePenaltyAccept(seat);
+    if (kind === 'pickColor') {
+      if (!pend.needsColorPick) throw new err('No colour pick needed.');
+      if (!COLORS.includes(opts.color)) throw new err('Pick a colour first.');
+      pend.untilColor = opts.color;
+      pend.needsColorPick = false;
+      return this.resolvePenaltyAccept(seat);
+    }
+    if (kind === 'accept') {
+      if (pend.needsColorPick) throw new err('Pick a colour to draw until first.');
+      return this.resolvePenaltyAccept(seat);
+    }
     if (kind === 'challenge') {
       if (!pend.challenge) throw new err('This card cannot be challenged.');
       return this.resolveChallenge(seat);
@@ -1382,10 +1410,72 @@ class Game {
     throw new err('Unknown response.');
   }
 
+  respondRoulette(seat, opts = {}) {
+    const pend = this.pending;
+    if (!pend || pend.type !== 'roulette') throw new err('No roulette draw to resolve.');
+    if (pend.seat !== seat) throw new err('It is not your roulette draw.');
+    if (!COLORS.includes(opts.color)) throw new err('Pick a colour first.');
+    return this.resolveRouletteStep(seat, opts.color);
+  }
+
+  // One roulette drawer pulls cards until `color`; then the queue advances
+  // or the originating flow (card roulette / challenge) completes.
+  resolveRouletteStep(seat, color) {
+    const pend = this.pending;
+    const p = this.players[seat];
+    const n = this.drawUntilColor(seat, color);
+    if (!pend.quiet) this.logEvent(`${p.name} picks ${colorName(color)} and draws ${n} for the Roulette.`);
+    if (pend.countPenalty) {
+      p.stats.penaltiesTaken += 1;
+      p.stats.penaltyCards += n;
+    }
+    if (this.phase !== 'playing') { this.pending = null; return; }
+
+    if (pend.then === 'challenge') {
+      this.pending = null;
+      this.logEvent(`${p.name} draws ${n} until ${colorName(color)}.`);
+      const offender = this.players[pend.offender];
+      if (offender.hand.length === 0) { this._pendingWinner = null; this.endRound(pend.offender, 'emptied hand'); return; }
+      if (this.checkPendingWinner()) return;
+      this.current = pend.challenger;
+      this.beginTurn();
+      return;
+    }
+    if (pend.then === 'challengeInnocent') {
+      this.pending = null;
+      this.giveCards(seat, 2, pend.offender, {});
+      this.logEvent(`${p.name} draws ${n} + 2 penalty.`);
+      if (this.phase !== 'playing') return;
+      if (this.checkPendingWinner()) return;
+      if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
+      if (p.hand.length === 1 && !p.unoCalled) { this.openCatch(seat); this.endTurnFrom(seat); return; }
+      if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
+      this.endTurnFrom(seat);
+      return;
+    }
+
+    // card roulette: next victim, or finish and pass the turn from the actor
+    const next = (pend.queue || []).find((i) => !this.players[i].mercyOut);
+    if (next != null) {
+      const rest = pend.queue.filter((i) => i !== next && !this.players[i].mercyOut);
+      this.pending = { type: 'roulette', seat: next, queue: rest, by: pend.by, countPenalty: true, at: Date.now(), deadline: Date.now() + RESPONSE_MS };
+      this.current = next;
+      return;
+    }
+    this.pending = null;
+    if (this.checkPendingWinner()) return;
+    this.endTurnFrom(pend.by);
+  }
+
   resolvePenaltyAccept(seat) {
     const pend = this.pending;
     const p = this.players[seat];
     this.pending = null;
+    // safety net (e.g. deadline auto-resolve): never draw "until null"
+    if (pend.needsColorPick && !pend.untilColor) {
+      pend.untilColor = this.bestColor(seat);
+      pend.needsColorPick = false;
+    }
     if (pend.untilColor) {
       let n = 0;
       let guard = 0;
@@ -1458,8 +1548,10 @@ class Game {
       this.players[seat].stats.challengeWins += 1;
       this.logEvent(`${offender.name} was bluffing — they had a ${colorName(ch.underColor)} card!`);
       if (ch.kind === 'wdColor') {
-        const n = this.drawUntilColor(ch.offender, ch.chosen || this.color);
-        this.logEvent(`${offender.name} draws ${n} until ${colorName(ch.chosen || this.color)}.`);
+        // the bluffing offender picks the colour they draw until
+        this.pending = { type: 'roulette', seat: ch.offender, queue: [], by: ch.offender, then: 'challenge', challenger: seat, offender: ch.offender, quiet: true, countPenalty: false, at: Date.now(), deadline: Date.now() + RESPONSE_MS };
+        this.logEvent(`${offender.name} picks a colour and draws until they pull it!`);
+        return;
       } else {
         this.giveCards(ch.offender, pend.amount || 4, null, {});
       }
@@ -1474,9 +1566,10 @@ class Game {
 
     this.logEvent(`${offender.name} was innocent!`);
     if (ch.kind === 'wdColor') {
-      const n = this.drawUntilColor(seat, ch.chosen || this.color);
-      this.giveCards(seat, 2, ch.offender, {});
-      this.logEvent(`${this.players[seat].name} draws ${n} + 2 penalty.`);
+      // innocent: the challenger picks the colour they draw until (+2 after)
+      this.pending = { type: 'roulette', seat, queue: [], by: seat, then: 'challengeInnocent', challenger: seat, offender: ch.offender, quiet: true, countPenalty: false, at: Date.now(), deadline: Date.now() + RESPONSE_MS };
+      this.logEvent(`${this.players[seat].name} picks a colour and draws until they pull it (+2).`);
+      return;
     } else {
       this.giveCards(seat, pend.amount || 4, ch.offender, { consumeBoost: false });
     }
@@ -1938,6 +2031,10 @@ class Game {
             this.resolvePoint();
           } else if (pend.type === 'curse') {
             this.respondCurse(pend.seat, 'draw', {});
+          } else if (pend.type === 'roulette') {
+            const color = this.bestColor(pend.seat);
+            this.logEvent(`Time up — ${this.players[pend.seat].name} draws until ${colorName(color)}.`);
+            this.resolveRouletteStep(pend.seat, color);
           } else if (pend.type === 'swap7') {
             const others = this.activeSeats().filter((i) => i !== pend.seat);
             this.pending = null;
@@ -2153,6 +2250,8 @@ class Game {
           you: pend.seat === vIdx,
           amount: pend.amount,
           untilColor: pend.untilColor || null,
+          needsColorPick: !!pend.needsColorPick,
+          queueLeft: pend.type === 'roulette' && pend.queue ? pend.queue.length : 0,
           stackTop: pend.stackTop,
           by: pend.by,
           canStack: !!(pend.type === 'draw' && pend.stackable && pend.seat === vIdx && this.settings.rules.stacking && this.hasStackableCard(vIdx, pend.stackTop)),
@@ -2227,6 +2326,7 @@ class Game {
       canJump: !!(this.jump && this.jump.eligible.includes(vIdx)),
       pending: myPending,
       log: this.log.slice(-16),
+      fx: this._fx.slice(-8),
       results: this.results,
       gameWinner: this.gameWinner,
       topCardLabel: top ? this.cardLabel(top) : null,

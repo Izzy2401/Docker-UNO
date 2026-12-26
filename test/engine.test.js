@@ -52,6 +52,14 @@ function playRandomGame(settings, maxActions = 3000) {
           const seat = pend.seat;
           const opts = { cardId: null };
           const roll = Math.random();
+          if (pend.needsColorPick) {
+            if (pend.challenge && roll < 0.5) {
+              game.respond(seat, 'challenge');
+            } else {
+              game.respond(seat, 'pickColor', { color: ['red', 'yellow', 'green', 'blue'][Math.floor(Math.random() * 4)] });
+            }
+            continue;
+          }
           if (pend.stackable && roll < 0.3) {
             const stackable = game.players[seat].hand.filter((c) => {
               const f = game.face(c);
@@ -81,6 +89,10 @@ function playRandomGame(settings, maxActions = 3000) {
             continue;
           }
           game.respond(seat, 'accept');
+          continue;
+        }
+        if (pend.type === 'roulette') {
+          game.respond(pend.seat, 'roulette', { color: ['red', 'yellow', 'green', 'blue'][Math.floor(Math.random() * 4)] });
           continue;
         }
         if (pend.type === 'point') {
@@ -609,40 +621,91 @@ function testLockedFixes() {
 
 
 function testRouletteAndAutoSwap() {
-  console.log('• colour roulette (official) + 7-swap auto (2p)');
+  console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
     validateSettings(Object.assign({ targetScore: 500, rules: {} }, extra)),
     Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
   );
 
-  // Colour Roulette: the player who plays it picks once (at play time);
-  // every other player draws until they hold that colour. No pending.
+  // Colour Roulette: every other player picks the colour THEY draw until
+  // (the drawer's choice, not the actor's), one pending at a time.
   {
-    const g = mk(2, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const g = mk(2, { deckPack: 'classic', rules: { jumpIn: false } });
     const seat = g.current;
     const other = 1 - seat;
-    const card = stealCard(g, 'colorRoulette', seat);
+    const card = { id: 'cr-test-2p', pack: 'classic', color: 'wild', kind: 'wild', value: 'colorRoulette' };
+    g.players[seat].hand.push(card);
     const before = g.players[other].hand.length;
     const drawnBefore = g.players[other].stats.cardsDrawn;
-    g.play(seat, card.id, { color: 'red' });
-    assert(g.pending === null, 'roulette: resolves immediately, no pending');
+    g.play(seat, card.id, { color: 'red' }); // red = active colour only
+    assert(g.pending && g.pending.type === 'roulette' && g.pending.seat === other, 'roulette: pending for the drawer to pick a colour');
+    g.respond(other, 'roulette', { color: 'green' }); // drawer chooses green, not the actor's red
+    assert(g.pending === null, 'roulette: resolved after the drawer picks');
     assert(g.players[other].hand.length > before, 'roulette 2p: opponent drew');
     const last = g.players[other].hand[g.players[other].hand.length - 1];
-    assert(g.face(last).color === 'red', 'roulette 2p: opponent drew until red (last=' + g.face(last).color + ')');
+    assert(g.face(last).color === 'green', 'roulette 2p: opponent drew until their colour green (last=' + g.face(last).color + ')');
     assert(g.players[other].stats.cardsDrawn > drawnBefore, 'roulette: cardsDrawn counted');
     assert(g.current === other, 'roulette 2p: turn passes to opponent');
   }
   {
-    const g = mk(4, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const g = mk(4, { deckPack: 'classic', rules: { jumpIn: false } });
     const seat = g.current;
-    const card = stealCard(g, 'colorRoulette', seat);
+    const card = { id: 'cr-test-4p', pack: 'classic', color: 'wild', kind: 'wild', value: 'colorRoulette' };
+    g.players[seat].hand.push(card);
     const before = g.players.map((p) => p.hand.length);
     g.play(seat, card.id, { color: 'blue' });
-    assert(g.pending === null, 'roulette 4p: no pending');
+    const order = [];
+    let guard = 0;
+    while (g.pending && g.pending.type === 'roulette' && guard++ < 10) {
+      order.push(g.pending.seat);
+      g.respond(g.pending.seat, 'roulette', { color: 'yellow' });
+    }
+    assert(g.pending === null, 'roulette 4p: queue drained');
+    assert(order.length === 3 && !order.includes(seat), 'roulette 4p: all three others drew in turn');
     for (let i = 0; i < 4; i++) {
       if (i === seat) assert(g.players[i].hand.length === before[i] - 1, 'roulette 4p: actor only shed the played card');
       else assert(g.players[i].hand.length > before[i], 'roulette 4p: P' + i + ' drew');
     }
+  }
+
+  // Wild Draw-Colour: the victim picks their own colour before drawing.
+  {
+    const g = mk(3, { deckPack: 'classic', rules: { jumpIn: false } });
+    const seat = g.current;
+    const victim = (seat + 1) % 3;
+    const card = { id: 'wdc-test', pack: 'classic', color: 'wild', kind: 'wild', value: 'wildDrawColor' };
+    g.players[seat].hand.push(card);
+    g.play(seat, card.id, { color: 'blue' });
+    assert(g.pending && g.pending.type === 'draw' && g.pending.seat === victim && g.pending.needsColorPick, 'wdColor: victim must pick a colour');
+    let threw = false;
+    try { g.respond(victim, 'accept'); } catch (_) { threw = true; }
+    assert(threw, 'wdColor: plain accept rejected until colour picked');
+    const beforeV = g.players[victim].hand.length;
+    g.respond(victim, 'pickColor', { color: 'green' });
+    assert(g.pending === null, 'wdColor: resolved after pick');
+    assert(g.players[victim].hand.length > beforeV, 'wdColor: victim drew');
+    const lastV = g.players[victim].hand[g.players[victim].hand.length - 1];
+    assert(g.face(lastV).color === 'green', 'wdColor: victim drew until their colour green');
+  }
+
+  // Challenging a bluffed Wild Draw-Colour: the offender picks their colour.
+  {
+    const g = mk(3, { deckPack: 'classic', rules: { jumpIn: false } });
+    const seat = g.current;
+    const victim = (seat + 1) % 3;
+    const card = { id: 'wdc-bluff', pack: 'classic', color: 'wild', kind: 'wild', value: 'wildDrawColor' };
+    g.players[seat].hand.push(card);
+    const under = stealCard(g, 5, seat, g.color); // a card of the under-colour = bluff
+    g.players[seat].hand.push(under);
+    g.play(seat, card.id, { color: 'blue' });
+    assert(g.pending && g.pending.challenge && g.pending.challenge.guilty === true, 'wdColor bluff: guilty flagged');
+    g.respond(victim, 'challenge');
+    assert(g.pending && g.pending.type === 'roulette' && g.pending.seat === seat && g.pending.then === 'challenge', 'wdColor bluff: offender roulette pending');
+    g.respond(seat, 'roulette', { color: 'yellow' });
+    assert(g.pending === null && g.phase === 'playing', 'wdColor bluff: resolved after offender picks');
+    const lastO = g.players[seat].hand[g.players[seat].hand.length - 1];
+    assert(g.face(lastO).color === 'yellow', 'wdColor bluff: offender drew until their colour yellow');
+    assert(g.current === victim, 'wdColor bluff: challenger keeps the turn');
   }
 
   // 7-0 swap with 2 active players: swaps immediately, no prompt
@@ -803,6 +866,24 @@ function testUnoFlow() {
     const bn = stealCard(g, 5, g.current, 'blue');
     assert(g.isPlayable(g.current, yn), 'yellow number playable on yellow reverse');
     assert(!g.isPlayable(g.current, bn), 'blue number NOT playable on yellow reverse');
+  }
+
+  // Discard All records an fx event so clients animate placements one by one.
+  {
+    const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
+    const seat = g.current;
+    const da = stealCard(g, 'discardAll', seat, 'red');
+    const r1 = stealCard(g, 3, seat, 'red');
+    const r2 = stealCard(g, 8, seat, 'red');
+    const b1 = stealCard(g, 4, seat, 'blue');
+    const top9 = stealCard(g, 9, seat, 'red');
+    g.discard.push(top9);
+    g.color = 'red';
+    g.players[seat].hand = [da, r1, r2, b1];
+    g.play(seat, da.id, {});
+    assert(g.players[seat].hand.length === 1 && g.players[seat].hand[0] === b1, 'discardAll sheds every red card');
+    const fx = (g.snapshotFor(g.players[seat].id).fx || []).filter((f) => f.kind === 'dropAll');
+    assert(fx.length === 1 && fx[0].seat === seat && fx[0].cards.length === 2, 'discardAll fx event recorded for animation');
   }
   {
     const g = mk(3, { deckPack: 'noMercy', rules: { jumpIn: false } });
