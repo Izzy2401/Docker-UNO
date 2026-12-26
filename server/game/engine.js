@@ -650,18 +650,7 @@ class Game {
 
     this.applyEffect(seat, f, opts, flexValue, card);
 
-    // UNO check
-    if (p.hand.length === 1) {
-      if (p.unoCalled) {
-        p.unoCalled = false;
-        p.stats.unoCalls += 1;
-        this.logEvent(`${p.name} calls UNO!`);
-      } else {
-        this.openCatch(seat);
-      }
-    } else if (p.hand.length > 1) {
-      p.unoCalled = false;
-    }
+    this.unoOnLand(seat); // UNO check
 
     // Hot Number self-cost (after effect)
     if (hotCost && this.phase === 'playing') {
@@ -729,6 +718,26 @@ class Game {
           return f.color === top.color && f.value === top.value && f.kind === top.kind;
         });
       });
+  }
+
+  // After a play drops `seat` to a new hand size: consume a pre-armed UNO
+  // call at exactly 1 card, open the catch window if they forgot, and
+  // expire any arm while they are back above 1. Returns true iff a catch
+  // window was opened.
+  unoOnLand(seat) {
+    const p = this.players[seat];
+    if (p.hand.length === 1) {
+      if (p.unoCalled) {
+        p.unoCalled = false;
+        p.stats.unoCalls += 1;
+        this.logEvent(`${p.name} calls UNO!`);
+        return false;
+      }
+      this.openCatch(seat);
+      return true;
+    }
+    if (p.hand.length > 1) p.unoCalled = false;
+    return false;
   }
 
   openCatch(seat) {
@@ -1310,7 +1319,7 @@ class Game {
       if (f.kind !== 'number') p.stats.specialsPlayed += 1;
       const newAmount = (pend.amount || 0) + val;
       this.logEvent(`${p.name} stacks! Total is now +${newAmount}.`);
-      if (p.hand.length === 1 && !p.unoCalled) this.openCatch(seat);
+      this.unoOnLand(seat);
       if (p.hand.length === 0) {
         // went out via a stack — penalty still resolves for the next player first
         this._pendingWinner = seat;
@@ -1351,7 +1360,7 @@ class Game {
       const verb = f.value === 'skip' ? 'passes the penalty with Skip' : 'reverses the penalty';
       const nextT = this.advanceFrom(seat, this.dir);
       this.logEvent(`${p.name} ${verb} → ${this.players[nextT].name}!`);
-      if (p.hand.length === 1 && !p.unoCalled) this.openCatch(seat);
+      this.unoOnLand(seat);
       if (p.hand.length === 0) this._pendingWinner = seat;
       this.pending = {
         type: 'draw', seat: nextT, amount: pend.amount, source: pend.source,
@@ -1377,7 +1386,7 @@ class Game {
         this.logEvent(`${p.name} deflects with Punching Things! ${this.players[src].name} draws ${back}!`);
         this.pending = null;
         this.giveCards(src, back, p, { consumeBoost: true });
-        if (p.hand.length === 1 && !p.unoCalled) this.openCatch(seat);
+        this.unoOnLand(seat);
         if (p.hand.length === 0) { this.checkPendingWinner() || this.endRound(seat, 'emptied hand'); return; }
         this.endTurnFrom(seat);
         return;
@@ -1387,7 +1396,7 @@ class Game {
         this.discard.push(card);
         this.logEvent(`Wild Blue Yonder neutralises the penalty on ${p.name}!`);
         this.pending = null;
-        if (p.hand.length === 1 && !p.unoCalled) this.openCatch(seat);
+        this.unoOnLand(seat);
         if (p.hand.length === 0) { this.checkPendingWinner() || this.endRound(seat, 'emptied hand'); return; }
         this.endTurnFrom(seat);
         return;
@@ -1449,7 +1458,7 @@ class Game {
       if (this.phase !== 'playing') return;
       if (this.checkPendingWinner()) return;
       if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
-      if (p.hand.length === 1 && !p.unoCalled) { this.openCatch(seat); this.endTurnFrom(seat); return; }
+      if (this.unoOnLand(seat)) { this.endTurnFrom(seat); return; }
       if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
       this.endTurnFrom(seat);
       return;
@@ -1514,7 +1523,7 @@ class Game {
       this.beginTurn();
       return;
     }
-    if (p.hand.length === 1 && !p.unoCalled) { this.openCatch(seat); this.endTurnFrom(seat); return; }
+    if (this.unoOnLand(seat)) { this.endTurnFrom(seat); return; }
     if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
     this.endTurnFrom(seat);
   }
@@ -1582,7 +1591,7 @@ class Game {
       this.beginTurn();
       return;
     }
-    if (p.hand.length === 1 && !p.unoCalled) { this.openCatch(seat); this.endTurnFrom(seat); return; }
+    if (this.unoOnLand(seat)) { this.endTurnFrom(seat); return; }
     if (p.hand.length === 0) { this.endRound(seat, 'emptied hand'); return; }
     this.endTurnFrom(seat);
   }
@@ -1854,6 +1863,7 @@ class Game {
     p.stats.cardsPlayed += 1;
     if (f.kind !== 'number') p.stats.specialsPlayed += 1;
     this.logEvent(`${p.name} adds to the mini-pile.`);
+    this.unoOnLand(seat);
     const nxt = this.advanceFrom(seat, this.dir);
     pile.current = nxt;
     this.current = nxt;

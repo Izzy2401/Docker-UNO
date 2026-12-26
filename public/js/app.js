@@ -1105,17 +1105,27 @@
     };
 
     const unoFloat = $('#btn-uno-float');
-    if (unoFloat) unoFloat.onclick = () => send({ t: 'action', action: 'uno' });
+    if (unoFloat) unoFloat.onclick = () => {
+      if (state && state.you && state.you.unoCalled && state.you.hand.length === 2) return; // already armed
+      send({ t: 'action', action: 'uno' });
+      if (state && state.you && state.you.hand.length === 2) toast('UNO armed — play a card to lock it in!');
+    };
   }
 
   function updateUnoFloat() {
     const btn = $('#btn-uno-float');
     if (!btn) return;
     const inWindow = !!(state && state.catchWin && state.catchWin.you);
-    const show = !!(state && state.you && !state.you.unoCalled &&
-      (state.you.hand.length === 2 || inWindow));
+    const n = state && state.you ? state.you.hand.length : 0;
+    const armed = !!(state && state.you && state.you.unoCalled && n === 2);
+    // visible at 2 cards (pre-arm; stays visible showing the armed state) and
+    // during your catch window at 1 card (last chance to save yourself)
+    const show = !!(state && state.you && (n === 2 || inWindow));
     btn.hidden = !show;
     btn.classList.toggle('urgent', show && inWindow);
+    btn.classList.toggle('armed', show && armed);
+    btn.textContent = armed ? 'UNO ✓' : 'UNO!';
+    btn.title = armed ? 'UNO armed — play a card to lock it in!' : 'Call UNO';
   }
 
   function mySeat() {
@@ -1228,9 +1238,15 @@
       const fan = document.createElement('div');
       fan.className = 'opp-hand';
       const shown = Math.min(p.handCount, 16);
-      const bw = p.handCount <= 6 ? 36 : p.handCount <= 10 ? 32 : p.handCount <= 16 ? 28 : 24;
+      const bw = p.handCount <= 6 ? 42 : p.handCount <= 10 ? 38 : p.handCount <= 16 ? 34 : 30;
       fan.style.setProperty('--card-w', bw + 'px');
-      for (let i = 0; i < shown; i++) fan.appendChild(CardArt.el(null, { back: true }));
+      // spread backs across a readable ~205px fan instead of a fixed heavy overlap
+      const step = shown > 1 ? Math.max(bw * 0.3, Math.min(bw * 0.78, (205 - bw) / (shown - 1))) : bw;
+      for (let i = 0; i < shown; i++) {
+        const bc = CardArt.el(null, { back: true });
+        if (i > 0) bc.style.marginLeft = (-(bw - step)) + 'px';
+        fan.appendChild(bc);
+      }
       if (p.handCount > shown) {
         const more = document.createElement('span');
         more.className = 'opp-more';

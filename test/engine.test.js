@@ -816,6 +816,34 @@ function testUnoFlow() {
     assert(!g.catchWin, 'armed UNO: no catch window opens');
     assert(g.players[seat].unoCalled === false, 'UNO call consumed');
     assert(g.players[seat].stats.unoCalls === 1, 'UNO call counted');
+    let caught = false;
+    try { g.catchAction(1 - seat, 'catch'); } catch (_) { caught = true; }
+    assert(caught, 'opponent cannot catch a legal pre-armed UNO');
+  }
+
+  // Mini-pile: playing down to 1 onto the pile consumes a pre-arm; unarmed opens catch.
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    const red5 = stealCard(g, 5, seat, 'red');
+    const red9 = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [red5, red9];
+    g.miniPile = { cards: [], color: 'red', current: seat };
+    g.unoAction(seat);
+    g.playMiniPile(seat, red5.id);
+    assert(g.players[seat].hand.length === 1, 'mini-pile: played down to 1');
+    assert(!g.catchWin, 'mini-pile: armed UNO consumed, no catch window');
+    assert(g.players[seat].stats.unoCalls === 1, 'mini-pile: UNO call counted');
+  }
+  {
+    const g = mk(2, { rules: { jumpIn: false } });
+    const seat = g.current;
+    const red5 = stealCard(g, 5, seat, 'red');
+    const red9 = stealCard(g, 9, seat, 'red');
+    g.players[seat].hand = [red5, red9];
+    g.miniPile = { cards: [], color: 'red', current: seat };
+    g.playMiniPile(seat, red5.id);
+    assert(g.catchWin && g.catchWin.seat === seat, 'mini-pile: unarmed play to 1 opens catch window');
   }
 
   // Forgetting UNO: catch window opens, opponent catches for +2.
