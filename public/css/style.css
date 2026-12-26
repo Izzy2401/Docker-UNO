@@ -320,7 +320,6 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 }
 .opp .opp-hand .card {
   flex-shrink: 0; pointer-events: none;
-  margin-left: calc(var(--card-w) * -.52);
   box-shadow: 0 2px 5px rgba(0,0,0,.45);
 }
 .opp .opp-hand .card:first-child { margin-left: 0; }
@@ -779,6 +778,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 }
 .btn.uno-float[hidden] { display: none !important; }
 .btn.uno-float.urgent { animation: uno-float-throb .45s ease-in-out infinite; }
+.btn.uno-float.armed { background: linear-gradient(180deg, #2ed573, #27ae60); animation: none; }
 @keyframes uno-float-throb { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @media (max-width: 480px) {
   .action-bar .btn { padding: .65rem .9rem; }
