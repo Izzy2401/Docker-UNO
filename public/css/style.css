@@ -350,11 +350,12 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
 .opp .osub { font-size: .80rem; color: var(--muted); display: flex; gap: .4rem; align-items: center; justify-content: center; }
 .opp .opp-hand {
   display: flex; justify-content: center; align-items: flex-start;
-  --card-w: 36px; min-height: calc(var(--card-w) * 1.45);
+  --card-w: 36px; --card-h: calc(var(--card-w) * 1.45); min-height: calc(var(--card-w) * 1.45);
   padding: .15rem .2rem .1rem; max-width: 100%;
 }
 .opp .opp-hand .card {
   flex-shrink: 0; pointer-events: none;
+  height: calc(var(--card-w) * 1.45);
   box-shadow: 0 2px 5px rgba(0,0,0,.45);
 }
 .opp .opp-hand .card:first-child { margin-left: 0; }
