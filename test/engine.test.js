@@ -637,7 +637,7 @@ function testRouletteAndAutoSwap() {
     g.players[seat].hand.push(card);
     const before = g.players[other].hand.length;
     const drawnBefore = g.players[other].stats.cardsDrawn;
-    g.play(seat, card.id, { color: 'red' }); // red = active colour only
+    g.play(seat, card.id, {}); // Roulette needs no colour pick from the actor
     assert(g.pending && g.pending.type === 'roulette' && g.pending.seat === other, 'roulette: pending for the drawer to pick a colour');
     g.respond(other, 'roulette', { color: 'green' }); // drawer chooses green, not the actor's red
     assert(g.pending === null, 'roulette: resolved after the drawer picks');
@@ -646,6 +646,7 @@ function testRouletteAndAutoSwap() {
     assert(g.face(last).color === 'green', 'roulette 2p: opponent drew until their colour green (last=' + g.face(last).color + ')');
     assert(g.players[other].stats.cardsDrawn > drawnBefore, 'roulette: cardsDrawn counted');
     assert(g.current === other, 'roulette 2p: turn passes to opponent');
+    assert(g.color === 'green', 'roulette 2p: active colour becomes the drawer’s pick');
   }
   {
     const g = mk(4, { deckPack: 'classic', rules: { jumpIn: false } });
@@ -653,7 +654,7 @@ function testRouletteAndAutoSwap() {
     const card = { id: 'cr-test-4p', pack: 'classic', color: 'wild', kind: 'wild', value: 'colorRoulette' };
     g.players[seat].hand.push(card);
     const before = g.players.map((p) => p.hand.length);
-    g.play(seat, card.id, { color: 'blue' });
+    g.play(seat, card.id, {});
     const order = [];
     let guard = 0;
     while (g.pending && g.pending.type === 'roulette' && guard++ < 10) {
@@ -661,6 +662,7 @@ function testRouletteAndAutoSwap() {
       g.respond(g.pending.seat, 'roulette', { color: 'yellow' });
     }
     assert(g.pending === null, 'roulette 4p: queue drained');
+    assert(g.color === 'yellow', 'roulette 4p: active colour follows the last drawer’s pick');
     assert(order.length === 3 && !order.includes(seat), 'roulette 4p: all three others drew in turn');
     for (let i = 0; i < 4; i++) {
       if (i === seat) assert(g.players[i].hand.length === before[i] - 1, 'roulette 4p: actor only shed the played card');

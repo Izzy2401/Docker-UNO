@@ -463,6 +463,9 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .card-slot { width: var(--card-w); height: var(--card-h); position: relative; }
 .card-slot .card { position: absolute; inset: 0; }
 .discard-pile .card { transform: rotate(3deg); }
+.discard-pile .card { box-shadow: 0 0 0 3px var(--active-c, rgba(255,255,255,.18)), 0 6px 18px rgba(0,0,0,.45); transition: box-shadow .25s; }
+#top-card.top-pop { animation: top-pop .3s ease-out; }
+@keyframes top-pop { 0% { transform: scale(1.14); } 100% { transform: scale(1); } }
 .discard-pile .card:nth-child(2) { transform: rotate(-4deg); }
 
 /* hand card interactions */
