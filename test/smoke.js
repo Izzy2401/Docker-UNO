@@ -96,10 +96,39 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const lobby2 = await a.expect((m) => m.t === 'lobby' && m.settings && m.settings.rules && m.settings.rules.stacking === true, 5000, 'settings');
     console.log('settings applied:', lobby2.settingsLabel);
 
+    // public dashboard: listed by default; non-host cannot hide; host can toggle
+    let dash = JSON.parse((await httpGet('/api/rooms')).body);
+    const listed1 = dash.rooms.find((r) => r.code === code);
+    console.log('dashboard lists room:', !!listed1, listed1 && `${listed1.players} players phase=${listed1.phase}`);
+    b.send({ t: 'visibility', public: false });
+    await b.expect((m) => m.t === 'error', 3000, 'non-host visibility rejected');
+    console.log('non-host visibility rejected ok');
+    a.send({ t: 'visibility', public: false });
+    await a.expect((m) => m.t === 'lobby' && m.public === false, 3000, 'visibility off');
+    dash = JSON.parse((await httpGet('/api/rooms')).body);
+    console.log('dashboard hides private room:', !dash.rooms.some((r) => r.code === code));
+    a.send({ t: 'visibility', public: true });
+    await sleep(200);
+    dash = JSON.parse((await httpGet('/api/rooms')).body);
+    console.log('dashboard relists public room:', dash.rooms.some((r) => r.code === code));
+
     a.send({ t: 'start' });
     const stA = await a.expect((m) => m.t === 'state', 5000, 'state A');
     const stB = await b.expect((m) => m.t === 'state', 5000, 'state B');
     console.log('game started. players:', stA.state.players.length, 'hands:', stA.state.players.map((p) => p.handCount).join(','));
+
+    // spectator: watch a public in-progress game without a seat
+    const c = client('Carol');
+    await c.connect();
+    c.send({ t: 'join', code, name: 'Carol', spectate: true });
+    const joinedC = await c.expect((m) => m.t === 'joined', 5000, 'spectator joined');
+    const stC = await c.expect((m) => m.t === 'state', 5000, 'spectator state');
+    console.log('spectator ok:', joinedC.spectating === true && stC.state.you === null && stC.state.players.length === 2);
+    c.send({ t: 'action', action: 'draw' });
+    await c.expect((m) => m.t === 'error', 3000, 'spectator action rejected');
+    console.log('spectator action rejected ok');
+    c.close();
+    await sleep(150);
 
     // play a few rounds of actions driven by server state
     let actions = 0;

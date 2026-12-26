@@ -31,6 +31,11 @@
             <input id="code-input" type="text" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" />
             <button id="btn-join" class="btn">Join</button>
           </div>
+          <div class="home-alt-actions">
+            <button id="btn-quick" class="btn primary">⚡ Quick play</button>
+            <button id="btn-browse" class="btn">🌐 Browse games</button>
+            <button id="btn-rejoin" class="btn ghost" hidden>↩ Rejoin room</button>
+          </div>
         </div>
 
         <p id="home-error" class="error" hidden></p>
@@ -48,6 +53,28 @@
       </div>
     </section>
 
+    <!-- ========== BROWSE PUBLIC GAMES ========== -->
+    <section id="screen-browse" class="screen" hidden>
+      <header class="topbar">
+        <div class="logo small">DOCKER<span>UNO</span></div>
+        <div class="room-code">🌐 Public games</div>
+        <button id="btn-browse-back" class="btn ghost">← Back</button>
+      </header>
+      <div class="browse-wrap">
+        <div id="browse-stats" class="browse-stats muted">Loading public games…</div>
+        <div class="browse-controls">
+          <input id="browse-search" type="text" placeholder="Search code or host…" autocomplete="off" />
+          <label class="browse-waiting"><input id="browse-waiting" type="checkbox" /> Waiting only</label>
+          <button id="btn-browse-refresh" class="btn small">↻ Refresh</button>
+        </div>
+        <div id="browse-list" class="browse-list"></div>
+        <div id="browse-empty" class="browse-empty" hidden>
+          <p>No public games match right now.</p>
+          <button id="btn-browse-create" class="btn primary">Create a public game</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ========== LOBBY ========== -->
     <section id="screen-lobby" class="screen" hidden>
       <header class="topbar">
@@ -60,6 +87,12 @@
         <div class="panel players-panel">
           <h2>Players <span id="lobby-count" class="muted"></span></h2>
           <ul id="lobby-players" class="player-list"></ul>
+          <div class="lobby-vis-row">
+            <button id="btn-visibility" class="btn small ghost" title="List this room on the public dashboard, or hide it">🌐 Public</button>
+            <button id="btn-invite" class="btn small ghost" title="Copy a link that pre-fills this room code">🔗 Copy invite link</button>
+          </div>
+          <p id="lobby-vis-hint" class="muted"></p>
+          <p id="lobby-spectators" class="muted" hidden></p>
           <div class="chat-box">
             <div id="lobby-chat" class="chat-log"></div>
             <form id="lobby-chat-form" class="chat-form">

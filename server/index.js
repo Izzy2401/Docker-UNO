@@ -33,6 +33,8 @@ app.get('/api/meta', (_req, res) => {
   });
 });
 
+app.get('/api/rooms', (_req, res) => { res.json(manager.dashboard()); });
+
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 
 // public all-time stats for one player (no IPs / UAs ever leave the server)
@@ -86,6 +88,7 @@ const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 const manager = new RoomManager();
 
 function send(ws, obj) {
+  if (!ws) return; // socket already gone (e.g. lobby broadcast after a hard disconnect)
   if (ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
 
@@ -105,6 +108,7 @@ function joinContext(msg) {
 function broadcastLobby(room) {
   const state = room.lobbyState();
   for (const p of room.players) send(p.ws, state);
+  for (const s of room.spectators) send(s.ws, state);
 }
 
 function broadcastGameState(room) {
@@ -182,6 +186,7 @@ wss.on('connection', (ws, req) => {
         case 'create': {
           const settings = validateSettings(msg.settings);
           const room = manager.create(settings);
+          room.public = msg.public !== false; // dashboard-listed by default
           const player = room.addPlayer(msg.name, ws, ws.clientInfo);
           store.logSession({ ev: 'create', name: player.name, room: room.code, pid: player.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
           ws.ctx = { code: room.code, playerId: player.id, token: player.token };
@@ -200,6 +205,33 @@ wss.on('connection', (ws, req) => {
         case 'join': {
           const room = manager.get(msg.code);
           if (!room) return sendErr(ws, 'Room not found. Check the code.');
+          if (msg.spectate) {
+            // watch-only join: no seat, receives lobby + game state
+            let spec = msg.token ? room.findSpectatorByToken(msg.token) : null;
+            if (!spec) {
+              if (room.spectators.length >= 20) return sendErr(ws, 'Too many spectators (20 max).');
+              spec = room.addSpectator(msg.name, ws, ws.clientInfo);
+              store.logSession({ ev: 'spectate', name: spec.name, room: room.code, pid: spec.id, ip: ws.clientInfo.ip, ua: ws.clientInfo.ua });
+            } else {
+              spec.ws = ws;
+              spec.connected = true;
+            }
+            ws.ctx = { code: room.code, playerId: spec.id, token: spec.token, spectating: true };
+            room.touch();
+            send(ws, {
+              t: 'joined',
+              code: room.code,
+              token: spec.token,
+              playerId: spec.id,
+              name: spec.name,
+              hostId: room.hostId,
+              spectating: true,
+            });
+            send(ws, room.lobbyState());
+            if (room.game) send(ws, { t: 'state', state: room.game.snapshotFor(spec.id) });
+            broadcastLobby(room);
+            break;
+          }
           if (room.game && room.game.phase === 'playing') {
             // allow rejoin with token only
             const existing = msg.token ? room.findByToken(msg.token) : null;
@@ -239,7 +271,21 @@ wss.on('connection', (ws, req) => {
 
         case 'rejoin': {
           const { room, player, error } = joinContext(msg);
-          if (error) return sendErr(ws, error);
+          if (error) {
+            // spectator reconnect (token belongs to a watcher, not a seat)
+            const sroom = manager.get(msg.code);
+            const spec = sroom && msg.token ? sroom.findSpectatorByToken(msg.token) : null;
+            if (!spec) return sendErr(ws, error);
+            spec.ws = ws;
+            spec.connected = true;
+            ws.ctx = { code: sroom.code, playerId: spec.id, token: spec.token, spectating: true };
+            sroom.touch();
+            send(ws, { t: 'joined', code: sroom.code, token: spec.token, playerId: spec.id, name: spec.name, hostId: sroom.hostId, spectating: true });
+            send(ws, sroom.lobbyState());
+            if (sroom.game) send(ws, { t: 'state', state: sroom.game.snapshotFor(spec.id) });
+            broadcastLobby(sroom);
+            break;
+          }
           player.ws = ws;
           player.connected = true;
           player.ip = ws.clientInfo.ip;
@@ -272,6 +318,15 @@ wss.on('connection', (ws, req) => {
           if (player.id !== room.hostId) return sendErr(ws, 'Only the host can change settings.');
           if (room.game) return sendErr(ws, 'Finish or reset the game first.');
           room.updateSettings(msg.settings);
+          broadcastLobby(room);
+          break;
+        }
+
+        case 'visibility': {
+          const { room, player, error } = joinContext(ws.ctx || msg);
+          if (error) return sendErr(ws, error);
+          if (player.id !== room.hostId) return sendErr(ws, 'Only the host can change room visibility.');
+          room.setVisibility(msg.public !== false);
           broadcastLobby(room);
           break;
         }
@@ -318,22 +373,39 @@ wss.on('connection', (ws, req) => {
 
         case 'chat': {
           const { room, player, error } = joinContext(ws.ctx || msg);
-          if (error) return sendErr(ws, error);
+          if (!room) return sendErr(ws, error);
+          // spectators may chat too (watching with friends)
+          const spec = player ? null : room.findSpectatorByToken((ws.ctx || msg).token);
+          const from = player ? player.name : spec && spec.name;
+          if (!from) return sendErr(ws, error || 'Session expired.');
           const text = String(msg.text || '').slice(0, 200).trim();
           if (!text) return;
-          room.pushChat(player.name, text);
-          for (const p of room.players) send(p.ws, { t: 'chat', room: room.code, line: room.chat[room.chat.length - 1] });
+          room.pushChat(from, text);
+          const line = { t: 'chat', room: room.code, line: room.chat[room.chat.length - 1] };
+          for (const p of room.players) send(p.ws, line);
+          for (const sp of room.spectators) send(sp.ws, line);
           break;
         }
 
         case 'leave': {
           const { room, player } = joinContext(ws.ctx || msg);
-          if (!room) break;
-          room.removePlayer(player.id);
-          ws.ctx = null;
-          send(ws, { t: 'left' });
-          if (room.players.length === 0) manager.delete(room.code);
-          else broadcastLobby(room);
+          if (room && player) {
+            room.removePlayer(player.id);
+            ws.ctx = null;
+            send(ws, { t: 'left' });
+            if (room.players.length === 0 && room.spectators.length === 0) manager.delete(room.code);
+            else broadcastLobby(room);
+            break;
+          }
+          const sroom = manager.get((ws.ctx || msg).code);
+          const spec = sroom && ws.ctx ? sroom.findSpectatorById(ws.ctx.playerId) : null;
+          if (spec) {
+            sroom.removeSpectator(spec.id);
+            ws.ctx = null;
+            send(ws, { t: 'left' });
+            if (sroom.players.length === 0 && sroom.spectators.length === 0) manager.delete(sroom.code);
+            else broadcastLobby(sroom);
+          }
           break;
         }
 
@@ -373,6 +445,13 @@ wss.on('connection', (ws, req) => {
         const gp = room.game.players.find((g) => g.id === player.id);
         if (gp) gp.connected = false;
       }
+      room.touch();
+      broadcastLobby(room);
+    }
+    const spec = room.findSpectatorById(ctx.playerId);
+    if (spec && spec.ws === ws) {
+      spec.connected = false;
+      spec.ws = null;
       room.touch();
       broadcastLobby(room);
     }

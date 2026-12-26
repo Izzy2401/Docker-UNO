@@ -31,6 +31,8 @@ class Room {
     this.createdAt = Date.now();
     this.lastActivity = Date.now();
     this.chat = []; // recent chat lines
+    this.spectators = []; // {id, name, token, ws, connected} - watch without a seat
+    this.public = true; // listed on the public games dashboard unless the host hides it
     this.tickTimer = null;
   }
 
@@ -58,6 +60,43 @@ class Room {
     }
     this.touch();
     return p;
+  }
+
+  addSpectator(name, ws, meta) {
+    const id = crypto.randomUUID();
+    const token = crypto.randomBytes(16).toString('hex');
+    const s = {
+      id,
+      name: String(name || 'Watcher').slice(0, 20).trim() || 'Watcher',
+      token,
+      ws,
+      connected: true,
+      joinedAt: Date.now(),
+      ip: meta && meta.ip ? meta.ip : null,
+      ua: meta && meta.ua ? meta.ua : null,
+    };
+    this.spectators.push(s);
+    this.touch();
+    return s;
+  }
+
+  findSpectatorByToken(token) {
+    return this.spectators.find((s) => s.token === token) || null;
+  }
+
+  findSpectatorById(id) {
+    return this.spectators.find((s) => s.id === id) || null;
+  }
+
+  removeSpectator(id) {
+    const idx = this.spectators.findIndex((s) => s.id === id);
+    if (idx >= 0) this.spectators.splice(idx, 1);
+    this.touch();
+  }
+
+  setVisibility(isPublic) {
+    this.public = !!isPublic;
+    this.touch();
   }
 
   findByToken(token) {
@@ -224,6 +263,12 @@ class Room {
         p.ws.send(JSON.stringify({ t: 'state', state: this.game.snapshotFor(p.id) }));
       } catch (e) { /* ignore */ }
     }
+    for (const s of this.spectators) {
+      if (!s.ws || s.ws.readyState !== 1) continue;
+      try {
+        s.ws.send(JSON.stringify({ t: 'state', state: this.game.snapshotFor(s.id) }));
+      } catch (e) { /* ignore */ }
+    }
   }
 
   lobbyState() {
@@ -241,6 +286,8 @@ class Room {
         isHost: p.id === this.hostId,
       })),
       chat: this.chat.slice(-30),
+      public: this.public !== false,
+      spectators: this.spectators.map((s) => ({ id: s.id, name: s.name, connected: s.connected })),
       hasGame: !!this.game,
       gamePhase: this.game ? this.game.phase : null,
     };
@@ -253,8 +300,25 @@ class Room {
     return line;
   }
 
+  /** Privacy-safe one-liner for the public games dashboard. */
+  summary() {
+    const host = this.players.find((p) => p.id === this.hostId) || this.players[0] || null;
+    return {
+      code: this.code,
+      host: host ? host.name : '—',
+      players: this.players.length,
+      maxPlayers: 10,
+      spectators: this.spectators.length,
+      phase: this.game ? this.game.phase : 'waiting',
+      roundNo: this.game ? this.game.roundNo : 0,
+      settingsLabel: describeSettings(this.settings),
+      deckPack: this.settings.deckPack,
+      createdAt: this.createdAt,
+    };
+  }
+
   isEmpty() {
-    return this.players.every((p) => !p.connected);
+    return this.players.every((p) => !p.connected) && this.spectators.every((s) => !s.connected);
   }
 
   destroy() {
@@ -263,7 +327,11 @@ class Room {
     for (const p of this.players) {
       try { if (p.ws) p.ws.close(); } catch (_) { /* noop */ }
     }
+    for (const s of this.spectators) {
+      try { if (s.ws) s.ws.close(); } catch (_) { /* noop */ }
+    }
     this.players = [];
+    this.spectators = [];
     this.game = null;
   }
 }
@@ -311,6 +379,28 @@ class RoomManager {
         this.delete(code);
       }
     }
+  }
+
+  /** Public dashboard payload: listed (public) rooms + headline counts. */
+  dashboard() {
+    const all = [...this.rooms.values()];
+    const listed = all
+      .filter((r) => r.public !== false && r.players.length > 0)
+      .map((r) => r.summary())
+      .sort((a, b) => {
+        const rank = (x) => (x.phase === 'waiting' ? 0 : 1);
+        return rank(a) - rank(b) || b.players - a.players || a.createdAt - b.createdAt;
+      });
+    return {
+      rooms: listed,
+      stats: {
+        publicGames: listed.length,
+        waiting: listed.filter((r) => r.phase === 'waiting').length,
+        playing: listed.filter((r) => r.phase === 'playing').length,
+        playersOnline: all.reduce((n, r) => n + r.players.length, 0),
+        spectatorsOnline: all.reduce((n, r) => n + r.spectators.length, 0),
+      },
+    };
   }
 
   stats() {
