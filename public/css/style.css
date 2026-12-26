@@ -173,7 +173,6 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .seg-btn.on { background: var(--accent); color: #fff; }
 
 .pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; }
-#deck-packs { grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); }
 #cosmetic-packs { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .pack-card {
   background: var(--bg2); border: 1.5px solid var(--line); border-radius: 10px;
@@ -187,12 +186,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .pack-card .pn { font-weight: 700; font-size: .97rem; display: block; overflow-wrap: break-word; }
 .pack-card .pt { font-size: .84rem; color: var(--muted); display: block; margin-top: .15rem; line-height: 1.3; }
 .pack-text { flex: 1; min-width: 0; }
-/* lobby picture previews: mini card fans (deck packs) + felt swatches (table themes) */
-.deck-fan { --card-w: 37px; display: flex; flex-shrink: 0; padding: .2rem .45rem; }
-.deck-fan .card { box-shadow: 0 2px 5px rgba(0,0,0,.5); flex-shrink: 0; }
-.deck-fan .card:nth-child(1) { transform: rotate(-9deg) translateY(2px); }
-.deck-fan .card:nth-child(2) { transform: translateY(-3px); z-index: 1; margin: 0 -6px; }
-.deck-fan .card:nth-child(3) { transform: rotate(9deg) translateY(2px); }
+/* lobby picture preview: felt swatches (table themes) */
 .theme-swatch {
   width: 60px; height: 46px; border-radius: 8px; flex-shrink: 0; position: relative; overflow: hidden;
   background: var(--felt-bg);
