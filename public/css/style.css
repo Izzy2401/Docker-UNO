@@ -279,8 +279,8 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   background: rgba(0, 0, 0, .38);
   border: 1.5px solid transparent;
   border-radius: 12px; padding: .4rem .6rem;
-  display: flex; align-items: center; gap: .5rem;
-  min-width: 130px; max-width: 210px;
+  display: flex; flex-direction: column; align-items: center; gap: .35rem;
+  min-width: 150px; max-width: 260px; text-align: center;
   transition: border-color .2s, box-shadow .2s, transform .2s;
   position: relative;
 }
@@ -312,18 +312,21 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 #lobby-vis-hint, #lobby-spectators { font-size: .82rem; margin-top: .35rem; }
 .spectator-note { width: 100%; text-align: center; color: var(--muted); padding: .8rem; }
 .opp .oname { font-size: .92rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px; }
-.opp .osub { font-size: .80rem; color: var(--muted); display: flex; gap: .4rem; align-items: center; }
-.opp .mini-hand { display: flex; }
-.opp .mini-card {
-  width: clamp(16px, 2vw, 26px); height: calc(clamp(16px, 2vw, 26px) * 1.45);
-  border-radius: 3px; background: #c0392b;
-  border: 1px solid rgba(0,0,0,.4); margin-left: -8px;
-  box-shadow: 1px 1px 2px rgba(0,0,0,.4);
+.opp .osub { font-size: .80rem; color: var(--muted); display: flex; gap: .4rem; align-items: center; justify-content: center; }
+.opp .opp-hand {
+  display: flex; justify-content: center; align-items: flex-start;
+  --card-w: 36px; min-height: calc(var(--card-w) * 1.45);
+  padding: .15rem .2rem .1rem; max-width: 100%;
 }
-.opp .mini-card:first-child { margin-left: 0; }
-.opp .mini-card:nth-child(2n) { background: #2980b9; }
-.opp .mini-card:nth-child(3n) { background: #27ae60; }
-.opp .mini-card:nth-child(4n) { background: #f1c40f; }
+.opp .opp-hand .card {
+  flex-shrink: 0; pointer-events: none;
+  margin-left: calc(var(--card-w) * -.52);
+  box-shadow: 0 2px 5px rgba(0,0,0,.45);
+}
+.opp .opp-hand .card:first-child { margin-left: 0; }
+.opp .opp-hand .card:nth-child(odd) { transform: rotate(-2.5deg); }
+.opp .opp-hand .card:nth-child(even) { transform: rotate(2.5deg); }
+.opp .opp-more { align-self: center; margin-left: .35rem; font-size: .8rem; font-weight: 800; color: var(--muted); }
 .opp.eliminated { opacity: .4; filter: grayscale(1); }
 .opp .god-chip, .opp .flex-chip {
   font-size: .74rem; font-weight: 800; padding: .1rem .35rem; border-radius: 6px;
@@ -632,8 +635,8 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 
 @media (max-width: 480px) {
   :root { --card-w: clamp(54px, 15vw, 72px); }
-  .opp { min-width: 88px; padding: .3rem .45rem; gap: .35rem; }
-  .opp .oname { max-width: 64px; font-size: .84rem; }
+  .opp { min-width: 122px; padding: .3rem .45rem; gap: .3rem; }
+  .opp .oname { max-width: 110px; font-size: .84rem; }
   .pack-grid { grid-template-columns: 1fr 1fr; }
   .home-card { padding: 1.5rem 1.15rem; }
   .lobby-footer { flex-direction: column; align-items: stretch; text-align: center; }
@@ -719,6 +722,9 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
   100% { transform: none; opacity: 1; }
 }
 .hand .card.anim-draw { animation: draw-fly .35s ease-out; }
+.hand .card.draw-pending { visibility: hidden; pointer-events: none; }
+.hand .card.landed { animation: card-land .3s ease-out; }
+@keyframes card-land { 0% { transform: scale(1.22); } 60% { transform: scale(.96); } 100% { transform: scale(1); } }
 
 /* card backs that fly from the draw pile to whoever just drew */
 .draw-flyer {
