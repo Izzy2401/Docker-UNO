@@ -286,6 +286,9 @@ function validateSettings(raw) {
 
   const want = Array.isArray(raw && raw.packs) ? raw.packs : [];
   s.packs = [...new Set(want)].filter((p) => ADDITIVE_PACKS.includes(p) || COSMETIC_PACKS.includes(p));
+  // Table themes are exclusive: if several cosmetic packs are sent, the last one wins.
+  const lastTheme = [...s.packs].reverse().find((p) => COSMETIC_PACKS.includes(p));
+  if (lastTheme) s.packs = s.packs.filter((p) => !COSMETIC_PACKS.includes(p) || p === lastTheme);
 
   // Pack-implied rules are seeded only when the deck pack changes (see Room.updateSettings),
   // never forced here — hosts may customise rules freely regardless of the selected pack.
