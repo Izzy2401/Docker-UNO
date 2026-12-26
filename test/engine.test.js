@@ -620,6 +620,22 @@ function testLockedFixes() {
 }
 
 
+function testCosmeticThemeExclusive() {
+  console.log('• cosmetic themes: one at a time');
+  const one = validateSettings({ packs: ['winter'] });
+  assert(one.packs.includes('winter'), 'single cosmetic theme kept');
+  const multi = validateSettings({ packs: ['winter', 'entity', 'party'] });
+  assert(multi.packs.includes('entity') && !multi.packs.includes('winter'), 'last cosmetic theme wins, earlier dropped');
+  assert(multi.packs.includes('party'), 'additive packs unaffected by theme exclusivity');
+  const reversed = validateSettings({ packs: ['entity', 'brawlhalla'] });
+  assert(reversed.packs.includes('brawlhalla') && !reversed.packs.includes('entity'), 'theme exclusivity follows selection order');
+  const g = new Game(validateSettings({ deckPack: 'classic', packs: ['winter', 'shovelknight'] }),
+    [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }]);
+  const snap = g.snapshotFor('p1');
+  assert(snap.settings.packs.length === 1 && snap.settings.packs[0] === 'shovelknight', 'snapshot carries exactly one theme');
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -1050,6 +1066,7 @@ try {
   testDeckIntegrity();
   testLockedFixes();
   testRouletteAndAutoSwap();
+  testCosmeticThemeExclusive();
   testUnoFlow();
   testJumpChain();
   testHugeHands();

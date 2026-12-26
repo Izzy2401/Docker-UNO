@@ -176,7 +176,7 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .pack-card {
   background: var(--bg2); border: 1.5px solid var(--line); border-radius: 10px;
   padding: .6rem .7rem; text-align: left; transition: border-color .12s, transform .06s;
-  position: relative;
+  position: relative; display: flex; gap: .6rem; align-items: center;
 }
 .pack-card:hover { border-color: var(--muted); }
 .pack-card:active { transform: scale(.98); }
@@ -184,6 +184,28 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .pack-card.on::after { content: "✓"; position: absolute; top: 6px; right: 10px; color: var(--accent2); font-weight: 800; }
 .pack-card .pn { font-weight: 700; font-size: .97rem; display: block; }
 .pack-card .pt { font-size: .84rem; color: var(--muted); display: block; margin-top: .15rem; line-height: 1.3; }
+.pack-text { flex: 1; min-width: 0; }
+/* lobby picture previews: mini card fans (deck packs) + felt swatches (table themes) */
+.deck-fan { --card-w: 30px; display: flex; flex-shrink: 0; padding: .15rem .3rem; }
+.deck-fan .card { box-shadow: 0 2px 5px rgba(0,0,0,.5); }
+.deck-fan .card:nth-child(1) { transform: rotate(-9deg) translateY(2px); }
+.deck-fan .card:nth-child(2) { transform: translateY(-3px); z-index: 1; margin: 0 -8px; }
+.deck-fan .card:nth-child(3) { transform: rotate(9deg) translateY(2px); }
+.theme-swatch {
+  width: 60px; height: 46px; border-radius: 8px; flex-shrink: 0; position: relative; overflow: hidden;
+  background: var(--felt-bg);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.28), 0 2px 6px rgba(0,0,0,.4);
+}
+.theme-swatch::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 20px;
+  margin: -11px 0 0 -17px; border-radius: 3px; border: 1.5px solid #f5f5f5;
+  background: linear-gradient(145deg, #ff6b6b, #c0392b); transform: rotate(-8deg);
+}
+.theme-swatch::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 20px;
+  margin: -9px 0 0 3px; border-radius: 3px; border: 1.5px solid #dfe4ea;
+  background: radial-gradient(circle, #e74c3c 2.5px, #f5f6fa 3px); transform: rotate(7deg);
+}
 .pack-card.locked { opacity: .7; cursor: default; }
 
 .rule-list { display: flex; flex-direction: column; gap: .4rem; }
@@ -219,22 +241,35 @@ button { font: inherit; cursor: pointer; border: none; background: none; color: 
 .game-table {
   flex: 1; display: flex; flex-direction: column;
   position: relative; min-height: 0;
-  background:
-    radial-gradient(ellipse 90% 70% at 50% 40%, #143d2e 0%, #0f2e22 55%, #0a2119 100%);
+  --felt-bg: radial-gradient(ellipse 90% 70% at 50% 40%, #143d2e 0%, #0f2e22 55%, #0a2119 100%);
+  background: var(--felt-bg);
   overflow: hidden;
 }
-.game-table.theme-winter {
-  background: radial-gradient(ellipse 90% 70% at 50% 40%, #1a3a52 0%, #122c40 55%, #0b1f2e 100%);
+.game-table.theme-winter, .theme-swatch.theme-winter {
+  --felt-bg:
+    radial-gradient(circle, rgba(255,255,255,.9) 1.1px, rgba(255,255,255,0) 2px) 0 0 / 36px 36px,
+    radial-gradient(circle, rgba(255,255,255,.55) 1.5px, rgba(255,255,255,0) 2.6px) 15px 21px / 54px 54px,
+    radial-gradient(ellipse 90% 70% at 50% 40%, #2b5a7d 0%, #1a3a52 55%, #0c2233 100%);
 }
-.game-table.theme-brawlhalla {
-  background: radial-gradient(ellipse 90% 70% at 50% 40%, #2a1f4e 0%, #1c1538 55%, #120e26 100%);
+.game-table.theme-brawlhalla, .theme-swatch.theme-brawlhalla {
+  --felt-bg:
+    radial-gradient(circle at 50% 42%, rgba(255,170,60,.16) 0 80px, rgba(255,170,60,0) 140px),
+    repeating-radial-gradient(circle at 50% 42%, rgba(255,255,255,0) 0 64px, rgba(255,255,255,.06) 64px 66px),
+    radial-gradient(ellipse 90% 70% at 50% 40%, #3a2a63 0%, #241a47 55%, #150f2c 100%);
 }
-.game-table.theme-shovelknight {
-  background: radial-gradient(ellipse 90% 70% at 50% 40%, #3d2a14 0%, #2c1f0e 55%, #1d150a 100%);
+.game-table.theme-shovelknight, .theme-swatch.theme-shovelknight {
+  --felt-bg:
+    repeating-conic-gradient(rgba(255,214,140,.08) 0% 25%, rgba(0,0,0,.16) 0% 50%) 0 0 / 30px 30px,
+    radial-gradient(ellipse 90% 70% at 50% 40%, #5a3d16 0%, #3d2a14 55%, #241706 100%);
 }
-.game-table.theme-entity {
-  background: radial-gradient(ellipse 90% 70% at 50% 40%, #1f1a2e 0%, #161224 55%, #0e0b18 100%);
+.game-table.theme-entity, .theme-swatch.theme-entity {
+  --felt-bg:
+    radial-gradient(ellipse 45% 30% at 16% 20%, rgba(168,140,220,.17), rgba(168,140,220,0) 70%),
+    radial-gradient(ellipse 50% 35% at 84% 74%, rgba(140,110,200,.14), rgba(140,110,200,0) 70%),
+    radial-gradient(ellipse 42% 28% at 80% 16%, rgba(190,170,240,.11), rgba(190,170,240,0) 70%),
+    radial-gradient(ellipse 90% 70% at 50% 40%, #241c38 0%, #171126 55%, #0d0918 100%);
 }
+
 .game-table::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse 60% 45% at 50% 42%, rgba(255,255,255,.04), transparent 70%);

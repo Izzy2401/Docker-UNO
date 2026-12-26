@@ -924,13 +924,42 @@
     if (s.targetScore) $('#target-score').value = String(s.targetScore);
     $('#turn-timer').value = String(s.turnTimer || 0);
 
-    buildPackGrid('#deck-packs', meta.deckPacks, [s.deckPack || 'classic'], true);
-    buildPackGrid('#additive-packs', meta.additivePacks, s.packs || [], false);
-    buildPackGrid('#cosmetic-packs', meta.cosmeticPacks, s.packs || [], false);
+    buildPackGrid('#deck-packs', meta.deckPacks, [s.deckPack || 'classic'], 'radio');
+    buildPackGrid('#additive-packs', meta.additivePacks, s.packs || [], 'multi');
+    buildPackGrid('#cosmetic-packs', meta.cosmeticPacks, s.packs || [], 'single');
     buildRules(s.rules || {});
   }
 
-  function buildPackGrid(sel, ids, active, exclusive) {
+  // Representative mini-card fans for deck-pack previews in the lobby.
+  const DECK_FANS = {
+    classic: [
+      { kind: 'number', color: 'red', value: '7' },
+      { kind: 'action', color: 'blue', value: 'draw2' },
+      { kind: 'wild', color: null, value: 'wildDraw4' },
+    ],
+    flip: [
+      { kind: 'action', color: 'green', value: 'flip' },
+      { kind: 'action', color: 'purple', value: 'draw5' },
+      { kind: 'wild', color: null, value: 'wildDrawColor' },
+    ],
+    allWild: [
+      { kind: 'wild', value: 'wildSkip' },
+      { kind: 'wild', value: 'wildReverse' },
+      { kind: 'wild', value: 'wildDraw4' },
+    ],
+    noMercy: [
+      { kind: 'action', color: 'red', value: 'draw4' },
+      { kind: 'action', color: 'purple', value: 'discardAll' },
+      { kind: 'wild', color: null, value: 'wildDraw6' },
+    ],
+    flex: [
+      { kind: 'number', color: 'yellow', value: '3' },
+      { kind: 'number', color: 'green', value: 'flexNumber' },
+      { kind: 'action', color: 'blue', value: 'allDrawOne' },
+    ],
+  };
+
+  function buildPackGrid(sel, ids, active, mode) {
     const root = $(sel);
     if (!root) return;
     root.innerHTML = '';
@@ -942,14 +971,30 @@
       btn.type = 'button';
       btn.className = 'pack-card' + (active.includes(id) ? ' on' : '') + (p.locked ? ' locked' : '');
       btn.dataset.pack = id;
-      btn.innerHTML = `<span class="pn">${esc(p.name)}</span><span class="pt">${esc(p.tagline || '')}</span>`;
+      btn.innerHTML = '<span class="pack-text"><span class="pn">' + esc(p.name) + '</span><span class="pt">' + esc(p.tagline || '') + '</span></span>';
+      // picture preview: mini card fan for deck packs, felt swatch for table themes
+      let previewEl = null;
+      if (sel === '#deck-packs' && DECK_FANS[id] && typeof CardArt !== 'undefined') {
+        previewEl = document.createElement('span');
+        previewEl.className = 'deck-fan';
+        for (const f of DECK_FANS[id]) previewEl.appendChild(CardArt.el(f));
+      } else if (sel === '#cosmetic-packs') {
+        previewEl = document.createElement('span');
+        previewEl.className = 'theme-swatch theme-' + id;
+      }
+      if (previewEl) btn.insertBefore(previewEl, btn.firstChild);
       btn.title = p.desc || '';
       btn.disabled = !host;
       btn.onclick = () => {
         if (!host) return;
-        if (exclusive) {
+        if (mode === 'radio') {
           $$(sel + ' .pack-card').forEach((c) => c.classList.remove('on'));
           btn.classList.add('on');
+        } else if (mode === 'single') {
+          // table themes: exactly one at a time; clicking the active one clears it
+          const wasOn = btn.classList.contains('on');
+          $$(sel + ' .pack-card').forEach((c) => c.classList.remove('on'));
+          if (!wasOn) btn.classList.add('on');
         } else {
           btn.classList.toggle('on');
         }
