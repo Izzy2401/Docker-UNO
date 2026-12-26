@@ -930,35 +930,6 @@
     buildRules(s.rules || {});
   }
 
-  // Representative mini-card fans for deck-pack previews in the lobby.
-  const DECK_FANS = {
-    classic: [
-      { kind: 'number', color: 'red', value: '7' },
-      { kind: 'action', color: 'blue', value: 'draw2' },
-      { kind: 'wild', color: null, value: 'wildDraw4' },
-    ],
-    flip: [
-      { kind: 'action', color: 'green', value: 'flip' },
-      { kind: 'action', color: 'purple', value: 'draw5' },
-      { kind: 'wild', color: null, value: 'wildDrawColor' },
-    ],
-    allWild: [
-      { kind: 'wild', value: 'wildSkip' },
-      { kind: 'wild', value: 'wildReverse' },
-      { kind: 'wild', value: 'wildDraw4' },
-    ],
-    noMercy: [
-      { kind: 'action', color: 'red', value: 'draw4' },
-      { kind: 'action', color: 'purple', value: 'discardAll' },
-      { kind: 'wild', color: null, value: 'wildDraw6' },
-    ],
-    flex: [
-      { kind: 'number', color: 'yellow', value: '3' },
-      { kind: 'number', color: 'green', value: 'flexNumber' },
-      { kind: 'action', color: 'blue', value: 'allDrawOne' },
-    ],
-  };
-
   function buildPackGrid(sel, ids, active, mode) {
     const root = $(sel);
     if (!root) return;
@@ -972,13 +943,9 @@
       btn.className = 'pack-card' + (active.includes(id) ? ' on' : '') + (p.locked ? ' locked' : '');
       btn.dataset.pack = id;
       btn.innerHTML = '<span class="pack-text"><span class="pn">' + esc(p.name) + '</span><span class="pt">' + esc(p.tagline || '') + '</span></span>';
-      // picture preview: mini card fan for deck packs, felt swatch for table themes
+      // picture preview: felt swatch for table themes
       let previewEl = null;
-      if (sel === '#deck-packs' && DECK_FANS[id] && typeof CardArt !== 'undefined') {
-        previewEl = document.createElement('span');
-        previewEl.className = 'deck-fan';
-        for (const f of DECK_FANS[id]) previewEl.appendChild(CardArt.el(f));
-      } else if (sel === '#cosmetic-packs') {
+      if (sel === '#cosmetic-packs') {
         previewEl = document.createElement('span');
         previewEl.className = 'theme-swatch theme-' + id;
       }
