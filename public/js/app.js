@@ -437,9 +437,9 @@
   let lastFxId = 0;
   const drawHoldback = new Set(); // rawIds of just-drawn cards that have not landed in hand yet
 
-  function enqueueDrawFly(seat, face) {
+  function enqueueDrawFly(seat, face, slow = false, gap = 240) {
     // queued only; onNewState pumps after renderGame so hand slots exist to aim at
-    flyQueue.push({ seat, face });
+    flyQueue.push({ seat, face, slow, gap });
   }
 
   function pumpFlyQueue() {
@@ -447,7 +447,7 @@
     flyBusy = true;
     const job = flyQueue.shift();
     spawnDrawFly(job);
-    setTimeout(() => { flyBusy = false; pumpFlyQueue(); }, 190);
+    setTimeout(() => { flyBusy = false; pumpFlyQueue(); }, job.gap || 240);
   }
 
   // A just-drawn card turns visible (with a landing pop) the moment its flyer lands.
@@ -505,7 +505,7 @@
       { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
       { transform: midT, opacity: 1, offset: 0.5 },
       { transform: endT, opacity: 1 },
-    ], { duration: job.face ? 640 : 560, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
+    ], { duration: job.slow ? (job.face ? 950 : 850) : (job.face ? 720 : 640), easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -546,7 +546,8 @@
     const n = faces ? faces.length : Math.min(fx.count || 0, 16);
     for (let i = 0; i < n; i++) {
       const face = faces ? faces[i] : null;
-      enqueueDrawFly(fx.seat, face);
+      const gap = fx.slow ? 400 : (fx.count >= 8 ? 300 : 240);
+      enqueueDrawFly(fx.seat, face, !!fx.slow, gap);
       if (face && face.rawId != null) drawHoldback.add(face.rawId);
     }
   }
@@ -582,8 +583,8 @@
         { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
         { transform: `translate(${Math.round(dx * 0.55)}px, ${Math.round(dy * 0.55 - 55)}px) rotate(${Math.round(rot / 2)}deg) scale(0.95)`, opacity: 1, offset: 0.55 },
         { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) rotate(${rot}deg) scale(0.8)`, opacity: 1 },
-      ], { duration: 470, delay: i * 240, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
-      setTimeout(() => sfx.thud(), i * 240);
+      ], { duration: 560, delay: i * 300, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+      setTimeout(() => sfx.thud(), i * 300);
       anim.onfinish = () => fly.remove();
       setTimeout(() => fly.remove(), 4000);
     });
@@ -1625,6 +1626,7 @@
     info.innerHTML = chips.join('');
 
     const newIds = sorted.map((f) => f.rawId);
+    let animNewIdx = 0; // stagger for the deal / multi-card arrivals
     let lastColor = null;
     sorted.forEach((face, idx) => {
       const cardId = face.rawId;
@@ -1648,10 +1650,13 @@
       el.title = tip;
       el.setAttribute('aria-label', tip);
 
-      // draw animation for newly received cards
+      // draw animation for newly received cards (staggered so deals unroll)
       if (prev && prev.you) {
         const prevIds = new Set(prev.you.hand.map((f2) => f2.rawId));
-        if (!prevIds.has(cardId)) el.classList.add('anim-draw');
+        if (!prevIds.has(cardId)) {
+          el.classList.add('anim-draw');
+          el.style.animationDelay = Math.min(animNewIdx++ * 70, 800) + 'ms';
+        }
       }
 
       el.onclick = () => onCardClick(face, cardId, playable);

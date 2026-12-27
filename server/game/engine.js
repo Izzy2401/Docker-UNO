@@ -177,10 +177,10 @@ class Game {
 
   // Draws are FX events so clients can animate cards flying pile->hand one
   // by one (same proven path as Discard All), including roulette draws.
-  recordDrawFx(seat, cards) {
+  recordDrawFx(seat, cards, opts = {}) {
     if (!cards.length || this.phase !== 'playing') return;
     this.recordFx({
-      kind: 'draw', seat, count: cards.length,
+      kind: 'draw', seat, count: cards.length, slow: !!opts.slow,
       faces: cards.map((c) => Object.assign({}, this.face(c), { rawId: c.id })),
     });
   }
@@ -1645,7 +1645,7 @@ class Game {
       if (f.color === color && f.color !== 'wild') break;
     }
     if (n) p.stats.cardsDrawn += n;
-    if (got.length) this.recordDrawFx(seat, got);
+    if (got.length) this.recordDrawFx(seat, got, { slow: true }); // draw-until-colour: clients pace these slowly
     if (n && p.hand.length > 2) p.unoCalled = false;
     this.checkMercy(seat, null);
     return n;
