@@ -185,6 +185,18 @@ class Game {
     });
   }
 
+  // Mass-discard effects tuck their discards UNDER the played card (like
+  // Discard All) so the played card stays on top and the active colour /
+  // top-card matching stays consistent. Concat avoids spread arg limits.
+  buryDiscards(cards) {
+    if (!cards.length || !this.discard.length) {
+      for (const c of cards) this.discard.push(c);
+      return;
+    }
+    const pos = this.discard.length - 1;
+    this.discard = this.discard.slice(0, pos).concat(cards, this.discard.slice(pos));
+  }
+
   logEvent(text) {
     this.log.push({ text, ts: Date.now() });
     if (this.log.length > 80) this.log.splice(0, this.log.length - 80);
@@ -669,6 +681,8 @@ class Game {
     if (hotCost && this.phase === 'playing') {
       const d = this.giveCards(seat, 1, null, {});
       if (d) this.logEvent(`Hot Number! ${p.name} pays 1 card.`);
+      // drawing back above 1 closes a catch window this same play opened
+      if (d && p.hand.length !== 1 && this.catchWin && this.catchWin.seat === seat) this.catchWin = null;
     }
 
     // 7-0 house rule hook
@@ -856,9 +870,8 @@ class Game {
       }
 
       case 'colorRoulette': {
-        // Every other active player, in turn, picks the colour THEY draw
-        // until (the drawer's choice, not the actor's) and draws until
-        // they pull it. Sequential pendings keep each draw watchable.
+        // The next active player picks the colour THEY draw until
+        // (the drawer's choice, not the actor's) and draws until they pull it.
         const act = this.activeSeats();
         const victims = [];
         for (let k = 1; k <= this.players.length; k++) {
@@ -1030,7 +1043,7 @@ class Game {
               pl.hand[idx] = tmp;
             }
             const toss = pl.hand.splice(0, n);
-            for (const c of toss) this.discard.push(c);
+            this.buryDiscards(toss);
             this.logEvent(`${pl.name} dances off ${n} card${n > 1 ? 's' : ''}.`);
           }
         }
@@ -1066,6 +1079,7 @@ class Game {
         act.forEach((i, k) => {
           this.players[i].hand = pool.splice(0, counts[k]);
         });
+        for (const i of act) this.unoOnLand(i); // redealt to 1 card = catch window
         this.logEvent('The dragon eats every hand and redeals them!');
         return;
       }
@@ -1083,27 +1097,32 @@ class Game {
         return;
       }
 
-      case 'fenyxPower':
+      case 'fenyxPower': {
+        const tossed = [];
         for (const i of this.activeSeats()) {
           if (i === seat) continue;
           const pl = this.players[i];
           if (!pl.hand.length) continue;
           const idx = Math.floor(Math.random() * pl.hand.length);
-          this.discard.push(pl.hand.splice(idx, 1)[0]);
+          tossed.push(pl.hand.splice(idx, 1)[0]);
         }
+        this.buryDiscards(tossed);
         this.logEvent("Fenyx's Power! Everyone else discards a card.");
-        return;
+        break;
+      }
 
       case 'wildLongboat': {
         const color = this.color;
         const pl = this.players[seat];
         let discarded = 0;
+        const tossed = [];
         for (let k = 0; k < 3 && pl.hand.length; k++) {
           const idx = pl.hand.findIndex((c) => this.face(c).color === color);
           if (idx < 0) break;
-          this.discard.push(pl.hand.splice(idx, 1)[0]);
+          tossed.push(pl.hand.splice(idx, 1)[0]);
           discarded++;
         }
+        this.buryDiscards(tossed);
         this.logEvent(`Longboat overboard! ${pl.name} jettisons ${discarded} card${discarded === 1 ? '' : 's'}.`);
         return;
       }
@@ -1127,10 +1146,12 @@ class Game {
           const pl = this.players[i];
           if (Math.random() < 0.5) {
             const n = Math.min(2, pl.hand.length);
+            const tossed = [];
             for (let k = 0; k < n; k++) {
               const idx = Math.floor(Math.random() * pl.hand.length);
-              this.discard.push(pl.hand.splice(idx, 1)[0]);
+              tossed.push(pl.hand.splice(idx, 1)[0]);
             }
+            this.buryDiscards(tossed);
             this.logEvent(`Guerrilla Radio: ${pl.name} discards ${n}.`);
           } else {
             this.giveCards(i, 2, seat, {});
@@ -1902,7 +1923,7 @@ class Game {
       p.hand = p.hand.concat(pile.cards);
       this.logEvent(`${p.name} can't match — takes the mini-pile (${pile.cards.length} cards)!`);
       this.miniPile = null;
-      if (p.hand.length === 1) p.unoCalled = false;
+      this.unoOnLand(pile.current);
       this.checkMercy(pile.current, null);
       if (this.phase !== 'playing') return;
       this.turnState = null;
@@ -2237,7 +2258,7 @@ class Game {
     const now = Date.now();
 
     const players = this.players.map((p, i) => {
-      const canSee = v && (i === vIdx || v.peekUntil > now);
+      const canSee = v && (i === vIdx || v.peekUntil > now || v.mercyOut); // mercy-eliminated viewers watch everyone's cards
       return {
         seat: i,
         id: p.id,
