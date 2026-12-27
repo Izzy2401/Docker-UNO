@@ -274,12 +274,11 @@
     if (s.phase === 'playing' || s.phase === 'roundEnd' || s.phase === 'gameEnd') {
       show('game');
       if (prev && (prev.phase !== s.phase || prev.roundNo !== s.roundNo)) drawHoldback.clear();
-      detectDrawFlyers(prev, s); // first: stage just-drawn cards as hidden placeholders
+      processFx(s); // first: queue draw flyers + stage just-drawn cards as hidden placeholders
       renderGame(prev);
       pumpFlyQueue(); // then launch the flyers toward their slots
       detectSounds(prev, s);
       updateDirRing(s, prev);
-      processFx(s);
       checkRoulettePrompt(prev, s);
       // close results modal when a new round starts
       if (s.phase === 'playing' && !$('#modal-root').hidden && seenResultsKey && $('#modal').dataset.kind === 'results') {
@@ -482,31 +481,6 @@
     }
   }
 
-  function detectDrawFlyers(prev, s) {
-    if (!prev || !s.players) return;
-    if (prev.phase !== s.phase || prev.roundNo !== s.roundNo) return; // deal/round start
-
-    for (const p of s.players) {
-      const pp = (prev.players || []).find((q) => q.seat === p.seat);
-      if (!pp) continue;
-      const mine = s.you && p.seat === s.you.seat;
-      let faces = null;
-      if (mine && prev.you && s.you) {
-        const prevIds = new Set(prev.you.hand.map((c) => c.rawId));
-        faces = s.you.hand.filter((c) => !prevIds.has(c.rawId));
-        if (!faces.length) faces = null;
-      }
-      const grew = p.handCount - pp.handCount;
-      const count = faces ? faces.length : grew;
-      if (count <= 0) continue;
-      const n = Math.min(count, 16); // cap the show for mega-draws; the rest still arrive
-      for (let i = 0; i < n; i++) {
-        enqueueDrawFly(p.seat, faces ? faces[i] : null);
-        if (faces && faces[i] && faces[i].rawId != null) drawHoldback.add(faces[i].rawId);
-      }
-    }
-  }
-
   /* ---- engine fx events (e.g. Discard All placements) ---- */
   function processFx(s) {
     if (!s || !s.fx || !s.fx.length) return;
@@ -514,6 +488,21 @@
       if (!fx || fx.id <= lastFxId) continue;
       lastFxId = fx.id;
       if (fx.kind === 'dropAll') animateDropAll(fx);
+      else if (fx.kind === 'draw') animateDrawFx(fx);
+    }
+  }
+
+  // Engine-recorded draws: flyers one by one (own cards face-up + staged
+  // invisible until landing; opponents show backs). Works for every draw
+  // source incl. Wild Color Roulette, unlike snapshot diffing.
+  function animateDrawFx(fx) {
+    const mine = fx.seat === mySeat();
+    const faces = mine && fx.faces ? fx.faces.slice(0, 16) : null;
+    const n = faces ? faces.length : Math.min(fx.count || 0, 16);
+    for (let i = 0; i < n; i++) {
+      const face = faces ? faces[i] : null;
+      enqueueDrawFly(fx.seat, face);
+      if (face && face.rawId != null) drawHoldback.add(face.rawId);
     }
   }
 
@@ -1176,16 +1165,45 @@
     $('#game-meta').textContent = bits.join(' · ');
   }
 
+  // Opponent seats around the table on an ellipse (own seat is bottom-centre,
+  // reserved for your hand). Angles in screen coords: 0=right, 90=bottom, 270=top.
+  const SLOT_ANGLES = {
+    1: [270],
+    2: [225, 315],
+    3: [180, 270, 0],
+    4: [180, 240, 300, 0],
+    5: [135, 180, 270, 0, 45],
+    6: [135, 180, 240, 300, 0, 45],
+    7: [135, 180, 225, 270, 315, 0, 45],
+    8: [135, 180, 225, 270, 315, 0, 45, 90],
+  };
+  function seatSlots(k) {
+    const angles = SLOT_ANGLES[k] || SLOT_ANGLES[8] || [270];
+    const narrow = window.innerWidth < 560;
+    const rx = narrow ? 35 : 41;
+    const ry = narrow ? 32 : 35;
+    const cx = 50;
+    const cy = narrow ? 44 : 47;
+    return angles.map((deg) => {
+      const r = (deg * Math.PI) / 180;
+      return [cx + rx * Math.cos(r), cy + ry * Math.sin(r)];
+    });
+  }
+
   function renderOpponents(prev) {
     const root = $('#opponents');
     root.innerHTML = '';
     const me = mySeat();
+    const slots = seatSlots(state.players.filter((p) => p.seat !== me).length);
+    let slotIdx = 0;
     for (const p of state.players) {
       if (p.seat === me) continue;
       const div = document.createElement('div');
       const warnUno = p.handCount === 1 && !p.mercyOut;
       div.className = 'opp' + (p.isCurrent ? ' current' : '') + (p.mercyOut ? ' eliminated' : '') + (warnUno ? ' uno-warn' : '');
       div.dataset.seat = p.seat;
+      const slot = slots[slotIdx++];
+      if (slot) { div.style.left = slot[0] + '%'; div.style.top = slot[1] + '%'; }
       div.title = p.name + ' — tap for stats';
       div.style.cursor = 'pointer';
       div.addEventListener('click', () => openProfileModal(p.name));
@@ -1244,10 +1262,13 @@
       const fan = document.createElement('div');
       fan.className = 'opp-hand';
       const shown = Math.min(p.handCount, 16);
-      const bw = p.handCount <= 6 ? 42 : p.handCount <= 10 ? 38 : p.handCount <= 16 ? 34 : 30;
+      const narrow = window.innerWidth < 560;
+      let bw = p.handCount <= 6 ? 42 : p.handCount <= 10 ? 38 : p.handCount <= 16 ? 34 : 30;
+      if (narrow) bw = Math.max(24, Math.round(bw * 0.72));
       fan.style.setProperty('--card-w', bw + 'px');
-      // spread backs across a readable ~205px fan instead of a fixed heavy overlap
-      const step = shown > 1 ? Math.max(bw * 0.3, Math.min(bw * 0.78, (205 - bw) / (shown - 1))) : bw;
+      // spread backs across a readable fan instead of a fixed heavy overlap
+      const budget = narrow ? 124 : 205;
+      const step = shown > 1 ? Math.max(bw * 0.3, Math.min(bw * 0.78, (budget - bw) / (shown - 1))) : bw;
       for (let i = 0; i < shown; i++) {
         const bc = CardArt.el(null, { back: true });
         if (i > 0) bc.style.marginLeft = (-(bw - step)) + 'px';
@@ -1370,13 +1391,21 @@
       }
     }
 
+    const pileEl = $('#draw-pile');
+    if (pileEl) {
+      const mustTapDraw = !!(state.you && state.current === state.you.seat && state.phase === 'playing' &&
+        !(state.pending && state.pending.you) && !state.miniPileMust && !hasAnyPlayable() &&
+        !(state.turnState && state.turnState.hasDrawn) && !(state.turnState && state.turnState.mayDraw === false));
+      pileEl.classList.toggle('tap-hint', mustTapDraw);
+      pileEl.title = mustTapDraw ? 'No playable card \u2014 tap the deck to draw' : 'Draw pile';
+    }
+
     const bits = [];
     if (state.side === 'dark') bits.push('🌙 DARK SIDE');
     if (state.hotNumber) bits.push('🔥 Hot Number');
     if (state.hurryTurns > 0) bits.push(`⏰ Hurry Up! ×${state.hurryTurns}`);
     if (state.nextDrawBoost) bits.push(`💥 next draw ≥${state.nextDrawBoost}`);
     if (state.miniPile) bits.push(`🃏 mini-pile: ${state.miniPile.count} cards (${state.miniPile.color})`);
-    if (state.dir === -1) bits.push('↺ reverse');
     $('#table-status').textContent = bits.join('  ·  ');
   }
 
@@ -1526,7 +1555,7 @@
     const info = $('#my-info');
     const chips = [];
     chips.push(`<span class="chip">${esc(state.you.name)}</span>`);
-    chips.push(`<span class="chip">${state.you.score} pts</span>`);
+    if (state.you.score > 0) chips.push(`<span class="chip">${state.you.score} pts</span>`);
     chips.push(`<span class="chip">${state.you.hand.length - pendingCount} cards</span>`);
     if (state.settings.mode === 'teams') chips.push(`<span class="chip">Team ${state.you.team === 0 ? 'A' : 'B'}</span>`);
     if (state.you.god) chips.push(`<span class="chip hi">⚜ ${esc(meta.gods[state.you.god] || state.you.god)}</span>`);
@@ -1746,7 +1775,7 @@
         const deflectOk = p.canDeflect && state.deflectIds && state.deflectIds.length > 0;
         if (stackOk) bar.appendChild(mkBtn(`Stack${p.stackTop != null ? ` (≥${p.stackTop})` : ''}`, 'success', () => toast('Tap a glowing draw card in your hand to stack.')));
         if (p.canChallenge) bar.appendChild(mkBtn('Challenge!', 'danger', () => send({ t: 'action', action: 'respond', kind: 'challenge' })));
-        if (skipOk) bar.appendChild(mkBtn("Skip n' Flip", '', () => toast('Tap a matching Skip or Reverse in your hand.')));
+        if (skipOk) { const hint = document.createElement('span'); hint.className = 'hint-chip'; hint.textContent = 'Skip n\u2019 Flip: tap your glowing Skip/Reverse'; bar.appendChild(hint); }
         if (deflectOk) bar.appendChild(mkBtn('Deflect!', 'success', () => toast('Tap Punching Things or Wild Blue Yonder.')));
         if (p.canPay) bar.appendChild(mkBtn(`Pay ${p.amount * 3} 💰`, '', () => send({ t: 'action', action: 'respond', kind: 'pay' })));
         bar.appendChild(mkBtn(p.untilColor ? `Draw until ${p.untilColor}` : `Take +${p.amount != null ? p.amount : '?'}`, 'primary', () => send({ t: 'action', action: 'respond', kind: 'accept' })));
@@ -1792,11 +1821,8 @@
       }
     } else if (st && st.mayDraw === false) {
       // no draw available
-    } else {
-      // show Draw only when it's actually useful (or always on your turn before drawing)
-      const noPlayable = !hasAnyPlayable();
-      bar.appendChild(mkBtn(noPlayable ? 'Draw (no match)' : 'Draw', 'primary', () => send({ t: 'action', action: 'draw' })));
     }
+    // voluntary draws: tap the draw pile (it pulses when you have no playable card)
 
   }
 

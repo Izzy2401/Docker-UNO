@@ -306,10 +306,8 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   background: radial-gradient(ellipse 60% 45% at 50% 42%, rgba(255,255,255,.04), transparent 70%);
 }
 
-.opponents {
-  display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap;
-  padding: .6rem .5rem .2rem; z-index: 2;
-}
+.opponents { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.opp { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; }
 .opp {
   background: rgba(0, 0, 0, .38);
   border: 1.5px solid transparent;
@@ -319,7 +317,7 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   transition: border-color .2s, box-shadow .2s, transform .2s;
   position: relative;
 }
-.opp.current { border-color: var(--gold); box-shadow: 0 0 16px rgba(255, 165, 2, .45); transform: translateY(2px); animation: opp-current-pulse 1.6s ease-in-out infinite; }
+.opp.current { border-color: var(--gold); box-shadow: 0 0 16px rgba(255, 165, 2, .45); transform: translate(-50%, -50%) translateY(2px); animation: opp-current-pulse 1.6s ease-in-out infinite; }
 @keyframes opp-current-pulse {
   0%, 100% { box-shadow: 0 0 12px rgba(255, 165, 2, .35); }
   50% { box-shadow: 0 0 24px rgba(255, 165, 2, .65); }
@@ -363,6 +361,7 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
 .opp .opp-hand .card:nth-child(even) { transform: rotate(2.5deg); }
 .opp .opp-more { align-self: center; margin-left: .35rem; font-size: .8rem; font-weight: 800; color: var(--muted); }
 .opp.eliminated { opacity: .4; filter: grayscale(1); }
+.hint-chip { font-size: .82rem; font-weight: 700; color: var(--gold); background: rgba(255,165,2,.14); border: 1px solid rgba(255,165,2,.4); padding: .3rem .6rem; border-radius: 999px; }
 .opp .god-chip, .opp .flex-chip {
   font-size: .74rem; font-weight: 800; padding: .1rem .35rem; border-radius: 6px;
   background: rgba(255, 165, 2, .2); color: var(--gold); border: 1px solid rgba(255,165,2,.35);
@@ -529,6 +528,8 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   text-shadow: none; z-index: 1; position: relative;
 }
 
+.draw-pile.tap-hint { animation: tap-pulse 1s ease-in-out infinite; }
+@keyframes tap-pulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,165,2,.55); } 50% { transform: scale(1.07); box-shadow: 0 0 0 10px rgba(255,165,2,0); } }
 .card-slot { width: var(--card-w); height: var(--card-h); position: relative; }
 .card-slot .card { position: absolute; inset: 0; }
 .discard-pile .card { transform: rotate(3deg); }
@@ -670,7 +671,7 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
 
 @media (max-width: 480px) {
   :root { --card-w: clamp(54px, 15vw, 72px); }
-  .opp { min-width: 122px; padding: .3rem .45rem; gap: .3rem; }
+  .opp { min-width: 104px; padding: .3rem .45rem; gap: .3rem; }
   .opp .oname { max-width: 110px; font-size: .84rem; }
   .pack-grid { grid-template-columns: 1fr 1fr; }
   .home-card { padding: 1.5rem 1.15rem; }
