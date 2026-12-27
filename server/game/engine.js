@@ -175,6 +175,16 @@ class Game {
     if (this._fx.length > 12) this._fx.splice(0, this._fx.length - 12);
   }
 
+  // Draws are FX events so clients can animate cards flying pile->hand one
+  // by one (same proven path as Discard All), including roulette draws.
+  recordDrawFx(seat, cards) {
+    if (!cards.length || this.phase !== 'playing') return;
+    this.recordFx({
+      kind: 'draw', seat, count: cards.length,
+      faces: cards.map((c) => Object.assign({}, this.face(c), { rawId: c.id })),
+    });
+  }
+
   logEvent(text) {
     this.log.push({ text, ts: Date.now() });
     if (this.log.length > 80) this.log.splice(0, this.log.length - 80);
@@ -267,14 +277,17 @@ class Game {
     const p = this.players[seat];
     if (!p || p.mercyOut || n <= 0) return 0;
     let drawn = 0;
+    const got = [];
     for (let k = 0; k < n; k++) {
       const c = this.drawOne();
       if (!c) break;
       p.hand.push(c);
+      got.push(c);
       drawn++;
     }
     // Count only this call's own loop — nested link/boost calls count theirs.
     if (drawn) p.stats.cardsDrawn += drawn;
+    if (got.length) this.recordDrawFx(seat, got);
     // Drawing back above 2 cards expires a pre-armed UNO call.
     if (drawn && p.hand.length > 2) p.unoCalled = false;
     if (drawn && !opts.noLog) this.logEvent(`${p.name} draws ${drawn} card${drawn > 1 ? 's' : ''}.`);
@@ -851,9 +864,9 @@ class Game {
         for (let k = 1; k <= this.players.length; k++) {
           const i = this.wrap(seat + this.dir * k);
           if (i === seat) break;
-          if (act.includes(i)) victims.push(i);
+          if (act.includes(i)) { victims.push(i); break; } // next player only
         }
-        this.logEvent(`${this.players[seat].name} spins the Wild Color Roulette — everyone else picks a colour and draws until they pull it!`);
+        this.logEvent(`${this.players[seat].name} spins the Wild Color Roulette — the next player picks a colour and draws until they pull it!`);
         if (victims.length) {
           this.pending = {
             type: 'roulette', seat: victims[0], queue: victims.slice(1), by: seat,
@@ -1599,16 +1612,19 @@ class Game {
   drawUntilColor(seat, color) {
     const p = this.players[seat];
     let n = 0;
+    const got = [];
     let guard = 0;
     while (guard++ < 500) {
       const c = this.drawOne();
       if (!c) break;
       p.hand.push(c);
+      got.push(c);
       n++;
       const f = this.face(c);
       if (f.color === color && f.color !== 'wild') break;
     }
     if (n) p.stats.cardsDrawn += n;
+    if (got.length) this.recordDrawFx(seat, got);
     if (n && p.hand.length > 2) p.unoCalled = false;
     this.checkMercy(seat, null);
     return n;
@@ -1763,6 +1779,7 @@ class Game {
       this.nextDrawBoost = 0;
       this.logEvent(`${p.name} draws ${n} to match.`);
       p.stats.cardsDrawn += n;
+      if (drawn.length) this.recordDrawFx(seat, drawn);
       if (n && p.hand.length > 2) p.unoCalled = false;
       this.checkMercy(seat, null);
       if (this.phase !== 'playing') return;
@@ -2337,7 +2354,9 @@ class Game {
       canJump: !!(this.jump && this.jump.eligible.includes(vIdx)),
       pending: myPending,
       log: this.log.slice(-16),
-      fx: this._fx.slice(-8),
+      fx: this._fx.slice(-8).map((e) => (e.kind === 'draw' && e.seat !== vIdx)
+        ? Object.assign({}, e, { faces: [] }) // never leak drawn faces to other clients
+        : e),
       results: this.results,
       gameWinner: this.gameWinner,
       topCardLabel: top ? this.cardLabel(top) : null,

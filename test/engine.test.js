@@ -640,6 +640,23 @@ function testCosmeticThemeExclusive() {
   console.log('  ✓');
 }
 
+function testDrawFx() {
+  console.log('• draw fx events (client animations)');
+  const g = new Game(validateSettings({ deckPack: 'classic', rules: { jumpIn: false } }),
+    [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }]);
+  const before = g._fx.length;
+  g.giveCards(0, 3, null, {});
+  const ev = g._fx[g._fx.length - 1];
+  assert(g._fx.length === before + 1, 'giveCards records one fx event');
+  assert(ev && ev.kind === 'draw' && ev.seat === 0 && ev.count === 3, 'draw fx carries seat+count');
+  assert(ev.faces.length === 3 && ev.faces[0].rawId != null, 'draw fx faces carry rawId for the owner');
+  const evOther = (g.snapshotFor('p2').fx || []).find((e) => e.id === ev.id);
+  assert(evOther && evOther.faces.length === 0 && evOther.count === 3, 'opponent snapshot strips drawn faces');
+  const evOwn = (g.snapshotFor('p1').fx || []).find((e) => e.id === ev.id);
+  assert(evOwn && evOwn.faces.length === 3, 'owner snapshot keeps drawn faces');
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -682,11 +699,12 @@ function testRouletteAndAutoSwap() {
       g.respond(g.pending.seat, 'roulette', { color: 'yellow' });
     }
     assert(g.pending === null, 'roulette 4p: queue drained');
-    assert(g.color === 'yellow', 'roulette 4p: active colour follows the last drawer’s pick');
-    assert(order.length === 3 && !order.includes(seat), 'roulette 4p: all three others drew in turn');
+    assert(g.color === 'yellow', 'roulette 4p: active colour becomes the drawer’s pick');
+    assert(order.length === 1 && order[0] !== seat, 'roulette 4p: only the next player draws');
     for (let i = 0; i < 4; i++) {
       if (i === seat) assert(g.players[i].hand.length === before[i] - 1, 'roulette 4p: actor only shed the played card');
-      else assert(g.players[i].hand.length > before[i], 'roulette 4p: P' + i + ' drew');
+      else if (i === order[0]) assert(g.players[i].hand.length > before[i], 'roulette 4p: next player drew');
+      else assert(g.players[i].hand.length === before[i], 'roulette 4p: non-next player untouched');
     }
   }
 
@@ -1099,6 +1117,7 @@ try {
   testLockedFixes();
   testRouletteAndAutoSwap();
   testCosmeticThemeExclusive();
+  testDrawFx();
   testUnoFlow();
   testJumpChain();
   testHugeHands();
