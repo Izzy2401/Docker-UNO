@@ -657,6 +657,107 @@ function testDrawFx() {
   console.log('  ✓');
 }
 
+function testSpecialCardAudit() {
+  console.log('• special-card audit glitches');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ deckPack: 'classic', targetScore: 500, rules: { jumpIn: false } }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+  const wild = (id, value) => ({ id, pack: 'classic', color: 'wild', kind: 'wild', value });
+
+  // Fenyx's Power discards must not bury the played card (top stays Fenyx's Power)
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const card = wild('audit-fenyx', 'fenyxPower');
+    g.players[seat].hand.push(card);
+    const other = (seat + 1) % 3;
+    const beforeO = g.players[other].hand.length;
+    g.play(seat, card.id, { color: 'red' });
+    assert(g.discard[g.discard.length - 1].id === card.id, 'fenyxs power: played card stays on top');
+    assert(g.players[other].hand.length === beforeO - 1, 'fenyxs power: opponent discarded one');
+  }
+
+  // Get Down trims everyone to the smallest hand; played card stays on top
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const card = wild('audit-getdown', 'getDown');
+    const keep = g.players[seat].hand.slice(0, 2);
+    g.players[seat].hand = [card, ...keep];
+    const o1 = (seat + 1) % 3;
+    const o2 = (seat + 2) % 3;
+    g.players[o1].hand = g.players[o1].hand.slice(0, 5);
+    g.players[o2].hand = g.players[o2].hand.slice(0, 3);
+    g.play(seat, card.id, {});
+    assert(g.players[o1].hand.length === 2 && g.players[o2].hand.length === 2, 'getDown: everyone trimmed to smallest (2)');
+    assert(g.discard[g.discard.length - 1].id === card.id, 'getDown: played card stays on top');
+  }
+
+  // Dragon redeal rechecks UNO: a player redealt to 1 card unarmed gets a catch window
+  {
+    const g = mk(2);
+    const seat = g.current;
+    const other = 1 - seat;
+    const card = wild('audit-dragon', 'dragon');
+    const keep = g.players[seat].hand.slice(0, 2);
+    g.players[seat].hand = [card, ...keep];
+    g.players[other].hand = g.players[other].hand.slice(0, 1);
+    g.players[other].unoCalled = false;
+    g.play(seat, card.id, {});
+    assert(g.players[other].hand.length === 1, 'dragon: opponent redealt to 1');
+    assert(g.catchWin && g.catchWin.seat === other, 'dragon: UNO catch window opens after redeal');
+  }
+
+  // Hot Number cost draw back to 2 closes a catch window opened by the same play
+  {
+    const g = mk(2);
+    const seat = g.current;
+    g.color = 'red';
+    g.hotNumber = true;
+    const skip = stealCard(g, 'skip', seat, 'red');
+    const five = stealCard(g, 5, seat, 'red');
+    g.players[seat].hand = [skip, five];
+    g.play(seat, skip.id, {});
+    assert(g.players[seat].hand.length === 2, 'hotNumber: cost draw brings hand back to 2');
+    assert(!g.catchWin, 'hotNumber: catch window closed after drawing back to 2');
+  }
+
+  // Wild 50/50 with two chosen targets: loser draws 4, actor only shed the card
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const t1 = (seat + 1) % 3;
+    const t2 = (seat + 2) % 3;
+    const card = wild('audit-5050', 'wild5050');
+    g.players[seat].hand.push(card);
+    const before = g.players.map((p) => p.hand.length);
+    g.play(seat, card.id, { color: 'red', targets: [t1, t2] });
+    assert(g.players[seat].hand.length === before[seat] - 1, '5050: actor only shed the played card');
+    const gained = [t1, t2].filter((i) => g.players[i].hand.length === before[i] + 4);
+    assert(gained.length === 1, '5050: exactly one target drew 4');
+  }
+  console.log('  ✓');
+}
+
+function testMercyViewer() {
+  console.log('• mercy elimination viewer');
+  const g = new Game(validateSettings({ deckPack: 'noMercy', rules: { jumpIn: false } }),
+    [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }, { id: 'p2', name: 'C' }]);
+  assert(g.settings.mercy === 25, 'noMercy mercy threshold is 25');
+  g.giveCards(0, 30, null, {});
+  assert(g.players[0].mercyOut === true, 'player eliminated at 25+ cards');
+  assert(g.players[0].hand.length === 0, 'eliminated hand cleared to the mercy pile');
+  const snapOut = g.snapshotFor('p0');
+  const seen = snapOut.players[1];
+  assert(seen.hand && seen.hand.length === seen.handCount && seen.handCount > 0, 'mercy viewer sees everyone\u2019s cards');
+  const snapOther = g.snapshotFor('p1');
+  assert(!snapOther.players[2].hand, 'active player cannot see others\u2019 hands');
+  const snapSpec = g.snapshotFor('nobody');
+  assert(!snapSpec.players[1].hand, 'spectator cannot see hands');
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -1118,6 +1219,8 @@ try {
   testRouletteAndAutoSwap();
   testCosmeticThemeExclusive();
   testDrawFx();
+  testSpecialCardAudit();
+  testMercyViewer();
   testUnoFlow();
   testJumpChain();
   testHugeHands();

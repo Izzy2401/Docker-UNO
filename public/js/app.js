@@ -120,6 +120,33 @@
       beep(a * 1.5, 0.24, 'triangle', 0.09, 0.02, b * 1.5);
       noise(0.2, 0.1, 1200);
     },
+    // Penalty booms: sub thump + noise crush, swelling as stacks grow.
+    boom: (level = 1) => {
+      const lv = Math.max(1, Math.min(10, level || 1));
+      beep(52 + lv * 13, 0.34, 'sine', 0.34);
+      beep((52 + lv * 13) * 1.5, 0.22, 'triangle', 0.2, 0.02);
+      noise(0.16 + lv * 0.014, 0.22, 280 + lv * 70);
+    },
+    // Lightning crackle for the biggest hits (Wild Draw Four family).
+    lightning: () => {
+      noise(0.3, 0.26, 3400);
+      beep(1600, 0.22, 'sawtooth', 0.12, 0.01, 180);
+      beep(900, 0.18, 'square', 0.08, 0.05, 120);
+    },
+    zap: () => { beep(1200, 0.12, 'sawtooth', 0.1, 0, 2400); noise(0.1, 0.12, 4200); },
+    spin: () => {
+      for (let i = 0; i < 7; i++) {
+        beep(700 + i * 90, 0.05, 'square', 0.09, i * 0.055);
+        noise(0.03, 0.08, 3000, i * 0.055);
+      }
+    },
+    thud: () => { beep(90, 0.12, 'sine', 0.22); noise(0.07, 0.14, 500); },
+    mercy: () => {
+      beep(392, 0.3, 'triangle', 0.14);
+      beep(311, 0.3, 'triangle', 0.14, 0.22);
+      beep(262, 0.5, 'sine', 0.17, 0.44);
+      noise(0.4, 0.05, 400, 0.05);
+    },
   };
 
   function toggleSound() {
@@ -290,7 +317,22 @@
   function detectSounds(prev, s) {
     if (!prev) return;
     // card played → top changed
-    if (prev.top && s.top && prev.top.rawId !== s.top.rawId) sfx.play();
+    if (prev.top && s.top && prev.top.rawId !== s.top.rawId) {
+      const v = s.top.value;
+      const amt = s.pending && s.pending.type === 'draw' ? (s.pending.amount || 0) : 0;
+      const drawVals = { draw2: 2, targetedDraw2: 2, wildDraw2: 2, draw4: 4, targetedDraw4: 4, wildDraw4: 4, wildDraw6: 6, draw5: 5, wildDraw10: 10, wildReverseDraw4: 4, draw1: 1 };
+      if (amt >= 2 || drawVals[v]) {
+        // boom scales with the running penalty (stacks get bigger); lightning on the huge ones
+        sfx.boom(Math.max(amt, drawVals[v] || 0));
+        if (amt >= 4 || (drawVals[v] || 0) >= 4) sfx.lightning();
+      } else if (s.pending && s.pending.type === 'roulette' && !(prev.pending && prev.pending.type === 'roulette')) {
+        sfx.spin();
+      } else if (v === 'flip' || s.top.kind === 'wild') {
+        sfx.zap();
+      } else {
+        sfx.play();
+      }
+    }
     // my hand grew → drew
     if (prev.you && s.you && s.you.hand.length > prev.you.hand.length) sfx.draw();
     // penalty on me
@@ -308,6 +350,11 @@
     for (const p of s.players || []) {
       const pp = (prev.players || []).find((q) => q.seat === p.seat);
       if (pp && p.unoCalled && !pp.unoCalled) sfx.uno();
+      if (pp && p.mercyOut && !pp.mercyOut) {
+        sfx.mercy();
+        if (state.you && p.seat === state.you.seat) toast('💀 MERCY! You hit 25 cards and are OUT \u2014 spectating now. You can see everyone\u2019s cards!', 'bad');
+        else toast(`💀 ${p.name} hit 25 cards and is OUT!`);
+      }
       // stat-diff cues
       if (pp && p.stats && pp.stats) {
         if ((p.stats.jumpIns || 0) > (pp.stats.jumpIns || 0)) sfx.jump();
@@ -322,9 +369,7 @@
     if (s.catchWin && (!prev.catchWin || prev.catchWin.deadline !== s.catchWin.deadline)) {
       if (s.catchWin.you) sfx.warn(); else sfx.catch();
     }
-    // penalty grew (stacked on me)
-    if (s.pending && s.pending.you && prev.pending && prev.pending.you &&
-        (s.pending.amount || 0) > (prev.pending.amount || 0)) sfx.stack();
+    // (stack escalation is covered by the boom on the top-card change above)
     if (s.phase === 'gameEnd' && prev.phase !== 'gameEnd') sfx.win();
     if (s.phase === 'roundEnd' && prev.phase !== 'roundEnd') sfx.round();
     // my turn starts
@@ -538,6 +583,7 @@
         { transform: `translate(${Math.round(dx * 0.55)}px, ${Math.round(dy * 0.55 - 55)}px) rotate(${Math.round(rot / 2)}deg) scale(0.95)`, opacity: 1, offset: 0.55 },
         { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) rotate(${rot}deg) scale(0.8)`, opacity: 1 },
       ], { duration: 470, delay: i * 240, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+      setTimeout(() => sfx.thud(), i * 240);
       anim.onfinish = () => fly.remove();
       setTimeout(() => fly.remove(), 4000);
     });
@@ -1217,7 +1263,7 @@
       col.style.minWidth = '0';
       const nm = document.createElement('div');
       nm.className = 'oname';
-      nm.textContent = p.name;
+      nm.textContent = (p.mercyOut ? '💀 ' : '') + p.name + (p.mercyOut ? '' : ' \u00b7 ' + p.handCount + '\u{1F0CF}');
       col.appendChild(nm);
 
       const sub = document.createElement('div');
@@ -1261,16 +1307,19 @@
       // fanned card backs, like your own hand (capped; overflow shown as +N)
       const fan = document.createElement('div');
       fan.className = 'opp-hand';
+      const viewerOut = !!(state.you && state.you.mercyOut);
+      const faces = viewerOut && Array.isArray(p.hand) ? p.hand : null;
       const shown = Math.min(p.handCount, 16);
       const narrow = window.innerWidth < 560;
-      let bw = p.handCount <= 6 ? 42 : p.handCount <= 10 ? 38 : p.handCount <= 16 ? 34 : 30;
-      if (narrow) bw = Math.max(24, Math.round(bw * 0.72));
+      // the count is printed by the name now, so the cards themselves can be bigger
+      let bw = p.handCount <= 6 ? 48 : p.handCount <= 10 ? 44 : p.handCount <= 16 ? 40 : 36;
+      if (narrow) bw = Math.max(26, Math.round(bw * 0.72));
       fan.style.setProperty('--card-w', bw + 'px');
-      // spread backs across a readable fan instead of a fixed heavy overlap
-      const budget = narrow ? 124 : 205;
+      // spread across a readable fan instead of a fixed heavy overlap
+      const budget = narrow ? 140 : 228;
       const step = shown > 1 ? Math.max(bw * 0.3, Math.min(bw * 0.78, (budget - bw) / (shown - 1))) : bw;
       for (let i = 0; i < shown; i++) {
-        const bc = CardArt.el(null, { back: true });
+        const bc = faces ? CardArt.el(faces[i]) : CardArt.el(null, { back: true });
         if (i > 0) bc.style.marginLeft = (-(bw - step)) + 'px';
         fan.appendChild(bc);
       }
@@ -1544,6 +1593,13 @@
       const info = $('#my-info');
       if (info) info.innerHTML = '<span class="chip hi">👀 Spectating</span>';
       root.innerHTML = '<div class="spectator-note">👀 You are spectating this game</div>';
+      return;
+    }
+    if (state.you.mercyOut) {
+      // eliminated at 25 cards (No Mercy): watching — and can see everyone's cards
+      const info = $('#my-info');
+      if (info) info.innerHTML = `<span class="chip hi">💀 OUT \u2014 ${esc(state.you.name)}</span>`;
+      root.innerHTML = '<div class="spectator-note">💀 You hit 25 cards \u2014 you\u2019re out and spectating. You can see everyone\u2019s cards!</div>';
       return;
     }
     const sorted = sortHand(state.you.hand);
