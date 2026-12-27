@@ -758,6 +758,52 @@ function testMercyViewer() {
   console.log('  ✓');
 }
 
+function testSkipReview() {
+  console.log('• skip vs skip everyone (No Mercy)');
+  const nm = buildDeck(validateSettings({ deckPack: 'noMercy' }));
+  assert(nm.length === 168, 'noMercy deck has 168 cards');
+  const count = (pred) => nm.filter(pred).length;
+  assert(count((c) => c.value === 'skip') === 12, 'noMercy: 12 single Skips (3 per colour)');
+  assert(count((c) => c.value === 'skipEveryone') === 8, 'noMercy: 8 Skip Everyones (2 per colour)');
+  assert(count((c) => c.color === 'red' && c.value === 'skipEveryone') === 2, 'noMercy: Skip Everyone is coloured, 2 per colour');
+  const mk = (n) => new Game(
+    validateSettings({ deckPack: 'classic', targetScore: 500, rules: { jumpIn: false } }),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+  const act = (id, value, color) => ({ id, pack: 'noMercy', color, kind: 'action', value });
+  // single Skip: only the next player is skipped
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const card = act('skip-test', 'skip', 'red');
+    g.players[seat].hand.push(card);
+    g.color = 'red';
+    g.play(seat, card.id, {});
+    assert(g.current === (seat + 2) % 3, 'single skip: turn jumps over one player');
+  }
+  // Skip Everyone: every other player is skipped \u2014 turn comes back to the actor
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const card = act('skipev-test', 'skipEveryone', 'red');
+    g.players[seat].hand.push(card);
+    g.color = 'red';
+    g.play(seat, card.id, {});
+    assert(g.current === seat, 'skip everyone: turn returns to the actor');
+  }
+  // 2 players: Skip Everyone behaves like Skip (opponent skipped, actor plays again)
+  {
+    const g = mk(2);
+    const seat = g.current;
+    const card = act('skipev2-test', 'skipEveryone', 'red');
+    g.players[seat].hand.push(card);
+    g.color = 'red';
+    g.play(seat, card.id, {});
+    assert(g.current === seat, 'skip everyone 2p: actor plays again');
+  }
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -802,10 +848,16 @@ function testRouletteAndAutoSwap() {
     assert(g.pending === null, 'roulette 4p: queue drained');
     assert(g.color === 'yellow', 'roulette 4p: active colour becomes the drawer’s pick');
     assert(order.length === 1 && order[0] !== seat, 'roulette 4p: only the next player draws');
+    assert(g.current === order[0], 'roulette 4p: drawer takes the turn after drawing');
+    const drawnLast = g.players[order[0]].hand[g.players[order[0]].hand.length - 1];
+    assert(g.face(drawnLast).color === 'yellow', 'roulette 4p: last drawn card matches the pick');
+    const afterDraw = g.players.map((p) => p.hand.length);
+    g.play(order[0], drawnLast.id, {});
+    assert(g.players[order[0]].hand.length === afterDraw[order[0]] - 1, 'roulette 4p: drawer can play the drawn card on their turn');
     for (let i = 0; i < 4; i++) {
-      if (i === seat) assert(g.players[i].hand.length === before[i] - 1, 'roulette 4p: actor only shed the played card');
-      else if (i === order[0]) assert(g.players[i].hand.length > before[i], 'roulette 4p: next player drew');
-      else assert(g.players[i].hand.length === before[i], 'roulette 4p: non-next player untouched');
+      if (i === seat) assert(afterDraw[i] === before[i] - 1, 'roulette 4p: actor only shed the played card');
+      else if (i === order[0]) assert(afterDraw[i] > before[i], 'roulette 4p: next player drew');
+      else assert(afterDraw[i] === before[i], 'roulette 4p: non-next player untouched');
     }
   }
 
@@ -1221,6 +1273,7 @@ try {
   testDrawFx();
   testSpecialCardAudit();
   testMercyViewer();
+  testSkipReview();
   testUnoFlow();
   testJumpChain();
   testHugeHands();
