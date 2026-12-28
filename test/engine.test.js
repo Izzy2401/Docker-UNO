@@ -804,6 +804,74 @@ function testSkipReview() {
   console.log('  ✓');
 }
 
+function testAnimationFx() {
+  console.log('• animation fx (swap / pass / skip-everyone)');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ deckPack: 'classic', targetScore: 500, rules: { jumpIn: false, sevenZero: true } }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+  const lastFx = (g) => g._fx[g._fx.length - 1];
+
+  // Skip Everyone: fx recorded for the stamp-around-the-table animation
+  {
+    const g = mk(3);
+    const seat = g.current;
+    const card = { id: 'ska-fx', pack: 'noMercy', color: 'red', kind: 'action', value: 'skipEveryone' };
+    g.players[seat].hand.push(card);
+    g.color = 'red';
+    g.play(seat, card.id, {});
+    const fx = lastFx(g);
+    assert(fx && fx.kind === 'skipAll' && fx.seat === seat, 'skip everyone: skipAll fx carries the actor seat');
+  }
+
+  // swapHands: fx carries both seats and the pre-swap hand sizes
+  {
+    const g = mk(3);
+    g.giveCards(1, 3, null, {});
+    const countA = g.players[0].hand.length;
+    const countB = g.players[1].hand.length;
+    g.swapHands(0, 1);
+    const fx = lastFx(g);
+    assert(fx && fx.kind === 'swap' && fx.a === 0 && fx.b === 1, 'swapHands: swap fx carries both seats');
+    assert(fx.countA === countA && fx.countB === countB, 'swapHands: fx counts are the pre-swap hand sizes');
+    assert(g.players[0].hand.length === countB && g.players[1].hand.length === countA, 'swapHands: hands exchanged');
+  }
+
+  // 7 played in 2p (sevenZero): immediate swap also emits the fx
+  {
+    const g = mk(2);
+    const seat = g.current;
+    const other = 1 - seat;
+    const card = { id: 'seven-fx', pack: 'classic', color: 'red', kind: 'number', value: 7 };
+    g.players[seat].hand.push(card);
+    const actorAfterPlay = g.players[seat].hand.length - 1;
+    const otherBefore = g.players[other].hand.length;
+    g.color = 'red';
+    g.play(seat, card.id, {});
+    const fx = lastFx(g);
+    assert(fx && fx.kind === 'swap', '7 in 2p: swap fx emitted');
+    assert(fx.countA === actorAfterPlay && fx.countB === otherBefore, '7 in 2p: fx counts match the hands at swap time');
+    assert(g.players[seat].hand.length === otherBefore && g.players[other].hand.length === actorAfterPlay, '7 in 2p: hands swapped');
+  }
+
+  // 0 played: rotate fx carries direction + pre-rotation counts per seat
+  {
+    const g = mk(4);
+    const zero = { id: 'zero-fx', pack: 'classic', color: 'red', kind: 'number', value: 0 };
+    g.discard.push(zero);
+    g.color = 'red';
+    const countsBefore = g.players.map((p) => p.hand.length);
+    g.postPlayHook(g.current, 'zero-fx');
+    const fx = lastFx(g);
+    assert(fx && fx.kind === 'rotate', '0: rotate fx emitted');
+    assert(fx.dir === 1, '0: rotate fx carries the direction of play');
+    assert(fx.counts.join(',') === countsBefore.join(','), '0: fx counts are the pre-rotation hand sizes');
+    assert(g.players[1].hand.length === countsBefore[0], '0: seat 0 hand passed to the next player');
+    assert(g.players[0].hand.length === countsBefore[3], '0: seat 3 hand passed to seat 0');
+  }
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -1274,6 +1342,7 @@ try {
   testSpecialCardAudit();
   testMercyViewer();
   testSkipReview();
+  testAnimationFx();
   testUnoFlow();
   testJumpChain();
   testHugeHands();

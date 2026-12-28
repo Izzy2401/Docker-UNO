@@ -82,7 +82,14 @@ const CardArt = (() => {
     }
     const disp = display(face);
     const wrap = document.createElement('div');
-    if (disp.kind === 'txt') {
+    const isSkipAll = !!(face && face.value === 'skipEveryone');
+    if (isSkipAll) {
+      // Skip Everyone gets hero art (the PC game's big action-card moment):
+      // the whole table crossed out, with the SKIP ALL callout underneath.
+      d.classList.add('skipall');
+      wrap.className = 'cval skipall-art';
+      wrap.innerHTML = '<span class="sa-pips"><i>\u2298</i><i>\u2298</i><i>\u2298</i></span><span class="sa-word">SKIP ALL</span>';
+    } else if (disp.kind === 'txt') {
       wrap.className = 'cval txt';
       wrap.innerHTML = disp.big;
     } else {
@@ -92,7 +99,7 @@ const CardArt = (() => {
     d.appendChild(wrap);
     const corner = document.createElement('div');
     corner.className = 'corner';
-    corner.textContent = disp.kind === 'num' ? disp.big : '';
+    corner.textContent = isSkipAll ? '\u2298' : (disp.kind === 'num' ? disp.big : '');
     d.appendChild(corner);
     if (face && face.value === 'flexNumber') d.classList.add('has-flex');
     return d;

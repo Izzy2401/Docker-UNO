@@ -360,7 +360,11 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
 .opp .opp-hand .card:nth-child(odd) { transform: rotate(-2.5deg); }
 .opp .opp-hand .card:nth-child(even) { transform: rotate(2.5deg); }
 .opp .opp-more { align-self: center; margin-left: .35rem; font-size: .8rem; font-weight: 800; color: var(--muted); }
-.opp.eliminated { opacity: .4; filter: grayscale(1); }
+.opp.eliminated { border-color: rgba(192, 57, 43, .8); }
+.opp.eliminated .avatar, .opp.eliminated .opp-hand, .opp.eliminated .oname, .opp.eliminated .osub { filter: grayscale(1); opacity: .5; }
+.opp-skull { position: absolute; top: -18px; right: -14px; font-size: 2.8rem; line-height: 1; z-index: 6; transform: rotate(10deg); text-shadow: 0 3px 10px rgba(0, 0, 0, .65); pointer-events: none; }
+.opp-out { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%) rotate(-3deg); background: #c0392b; color: #fff; font-weight: 900; font-size: .72rem; letter-spacing: .18em; padding: .14rem .55rem .14rem .72rem; border-radius: 4px; box-shadow: 0 2px 7px rgba(0, 0, 0, .5); z-index: 6; pointer-events: none; }
+.big-skull { font-size: 2.5rem; vertical-align: middle; margin-right: .35rem; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
 .hint-chip { font-size: .82rem; font-weight: 700; color: var(--gold); background: rgba(255,165,2,.14); border: 1px solid rgba(255,165,2,.4); padding: .3rem .6rem; border-radius: 999px; }
 .opp .god-chip, .opp .flex-chip {
   font-size: .74rem; font-weight: 800; padding: .1rem .35rem; border-radius: 6px;
@@ -407,7 +411,7 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   100% { transform: scaleX(1) rotate(0deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dir-ring.dir-flip, .piles.piles-flip, .opp.current { animation: none; }
+  .dir-ring.dir-flip, .piles.piles-flip, .opp.current, .skip-stamp, .fx-flash { animation: none; }
 }
 .pile-count {
   position: absolute; bottom: -8px; right: -8px;
@@ -513,6 +517,11 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   font-size: calc(var(--card-w) * .17); text-transform: uppercase;
   letter-spacing: .02em; text-align: center; line-height: 1.1; padding: 0 4px;
 }
+.card.skipall { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .55), 0 3px 8px rgba(0, 0, 0, .45); }
+.card .cval.skipall-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--card-w) * .05); transform: rotate(-6deg); }
+.skipall-art .sa-pips { display: flex; line-height: .9; }
+.skipall-art .sa-pips i { font-style: normal; font-size: calc(var(--card-w) * .31); color: #fff; text-shadow: 0 2px 4px rgba(0, 0, 0, .45); margin: 0 calc(var(--card-w) * -0.015); }
+.skipall-art .sa-word { font-size: calc(var(--card-w) * .2); font-weight: 900; letter-spacing: .1em; color: #fff; text-shadow: 0 2px 4px rgba(0, 0, 0, .5); }
 .card .corner {
   position: absolute; top: 3px; left: 5px; font-size: calc(var(--card-w) * .18);
   font-weight: 900; color: rgba(255,255,255,.9); text-shadow: 0 1px 2px rgba(0,0,0,.4);
@@ -781,6 +790,17 @@ body.theme-royal, .game-table.theme-royal, .theme-swatch.theme-royal {
   width: 54px; height: calc(54px * 1.45);
 }
 .draw-flyer.face-flyer.revealed { background: none; border-color: transparent; box-shadow: none; }
+.swap-flyer { width: calc(var(--card-w) * .44); height: calc(var(--card-h) * .44); }
+
+/* Skip Everyone stamps + action-card centre callouts */
+.skip-stamp { position: fixed; z-index: 320; pointer-events: none; transform: translate(-50%, -50%) rotate(-12deg); background: rgba(192, 57, 43, .94); color: #fff; font-weight: 900; letter-spacing: .05em; font-size: clamp(.95rem, 3vw, 1.45rem); padding: .35rem .85rem; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); white-space: nowrap; animation: stamp-in .34s cubic-bezier(.2, 1.5, .4, 1) both, stamp-out .3s ease .95s forwards; }
+.skip-stamp.go-again { background: rgba(217, 156, 14, .96); }
+@keyframes stamp-in { 0% { transform: translate(-50%, -50%) rotate(-12deg) scale(2.6); opacity: 0; } 55% { opacity: 1; } 100% { transform: translate(-50%, -50%) rotate(-12deg) scale(1); opacity: 1; } }
+@keyframes stamp-out { to { opacity: 0; transform: translate(-50%, -50%) rotate(-12deg) scale(.94); } }
+.fx-flash { position: fixed; left: 50%; top: 36%; transform: translate(-50%, -50%); z-index: 330; text-align: center; pointer-events: none; width: max(320px, 90vw); animation: flash-in 1.5s ease both; }
+.fx-flash-main { font-size: clamp(1.7rem, 6.5vw, 3.3rem); font-weight: 900; letter-spacing: .03em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .35), 0 0 30px rgba(255, 90, 90, .7); }
+.fx-flash-sub { margin-top: .25rem; font-size: clamp(1rem, 3vw, 1.45rem); font-weight: 700; color: #ffe9a8; text-shadow: 0 2px 8px rgba(0, 0, 0, .65); }
+@keyframes flash-in { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.55); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.07); } 20% { transform: translate(-50%, -50%) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.03); } }
 
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
