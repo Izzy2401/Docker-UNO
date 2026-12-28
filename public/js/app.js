@@ -141,6 +141,8 @@
       }
     },
     thud: () => { beep(90, 0.12, 'sine', 0.22); noise(0.07, 0.14, 500); },
+    stamp: () => { beep(160, 0.14, 'sine', 0.24, 0, 55); noise(0.09, 0.18, 900); beep(1100, 0.08, 'sawtooth', 0.07, 0.01, 500); },
+    whoosh: () => { noise(0.28, 0.12, 1800); beep(500, 0.22, 'sine', 0.05, 0, 1100); },
     mercy: () => {
       beep(392, 0.3, 'triangle', 0.14);
       beep(311, 0.3, 'triangle', 0.14, 0.22);
@@ -534,6 +536,9 @@
       lastFxId = fx.id;
       if (fx.kind === 'dropAll') animateDropAll(fx);
       else if (fx.kind === 'draw') animateDrawFx(fx);
+      else if (fx.kind === 'skipAll') animateSkipAllFx(fx);
+      else if (fx.kind === 'swap') animateSwapFx(fx);
+      else if (fx.kind === 'rotate') animateRotateFx(fx);
     }
   }
 
@@ -590,6 +595,142 @@
     });
     sfx.play();
   }
+
+  /* ---- hand-swap / hand-pass / skip-everyone theatre ---- */
+
+  function seatAnchorEl(seat) {
+    if (seat === mySeat()) return $('.hand-area');
+    return document.querySelector('.opp[data-seat="' + seat + '"]');
+  }
+
+  // Card-back flyers arcing from one seat to another (7-swaps, 0-passes,
+  // forced swaps): the whole hand visibly changes owner.
+  function flyCardsBetween(fromSeat, toSeat, count, opts = {}) {
+    const fromEl = seatAnchorEl(fromSeat);
+    const toEl = seatAnchorEl(toSeat);
+    if (!fromEl || !toEl) return;
+    const n = Math.max(0, Math.min(count || 0, opts.cap || 12));
+    if (!n) return;
+    const fr = fromEl.getBoundingClientRect();
+    const tr = toEl.getBoundingClientRect();
+    if (!fr.width || !tr.width) return;
+    const fxC = fr.left + fr.width / 2;
+    const fyC = fr.top + fr.height / 2;
+    const txC = tr.left + tr.width / 2;
+    const tyC = tr.top + tr.height / 2;
+    const gap = opts.gap || 90;
+    const dur = opts.duration || 650;
+    const lift = Math.min(170, Math.hypot(txC - fxC, tyC - fyC) * 0.22 + 40);
+    for (let i = 0; i < n; i++) {
+      const fly = document.createElement('div');
+      fly.className = 'draw-flyer swap-flyer';
+      document.body.appendChild(fly);
+      const fw = fly.offsetWidth || 36;
+      const fh = fly.offsetHeight || 52;
+      const jx = Math.random() * 40 - 20;
+      const jy = Math.random() * 26 - 13;
+      const sx = fxC + jx;
+      const sy = fyC + jy;
+      const dx = (txC + jx * 0.5) - sx;
+      const dy = (tyC + jy * 0.5) - sy;
+      const rot = Math.round(Math.random() * 50 - 25);
+      fly.style.left = (sx - fw / 2) + 'px';
+      fly.style.top = (sy - fh / 2) + 'px';
+      const anim = fly.animate([
+        { transform: 'translate(0,0) rotate(0deg) scale(1)', opacity: 1 },
+        { transform: `translate(${Math.round(dx * 0.5)}px, ${Math.round(dy * 0.5 - lift)}px) rotate(${rot}deg) scale(0.92)`, opacity: 1, offset: 0.5 },
+        { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) rotate(${Math.round(rot * 1.6)}deg) scale(0.8)`, opacity: 1 },
+      ], { duration: dur, delay: i * gap, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+      anim.onfinish = () => fly.remove();
+      setTimeout(() => fly.remove(), 4500);
+    }
+  }
+
+  // Big centre-screen callout (the PC game's action-card moment).
+  function flashCenter(main, sub) {
+    const old = $('.fx-flash');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'fx-flash';
+    const m = document.createElement('div');
+    m.className = 'fx-flash-main';
+    m.textContent = main;
+    el.appendChild(m);
+    if (sub) {
+      const s = document.createElement('div');
+      s.className = 'fx-flash-sub';
+      s.textContent = sub;
+      el.appendChild(s);
+    }
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1550);
+  }
+
+  function stampSeat(seat, text, cls) {
+    const el0 = seatAnchorEl(seat);
+    if (!el0) return;
+    const r = el0.getBoundingClientRect();
+    if (!r.width) return;
+    const st = document.createElement('div');
+    st.className = 'skip-stamp' + (cls ? ' ' + cls : '');
+    st.textContent = text;
+    st.style.left = (r.left + r.width / 2) + 'px';
+    st.style.top = Math.max(26, r.top + r.height / 2) + 'px';
+    document.body.appendChild(st);
+    setTimeout(() => st.remove(), 1450);
+  }
+
+  function playerName(seat) {
+    const p = (state.players || []).find((x) => x.seat === seat);
+    return p ? p.name : '?';
+  }
+
+  // 7-swap / forced swap: both hands arc across the table at once.
+  function animateSwapFx(fx) {
+    flyCardsBetween(fx.a, fx.b, fx.countA, { gap: 85, duration: 680 });
+    flyCardsBetween(fx.b, fx.a, fx.countB, { gap: 85, duration: 680 });
+    sfx.whoosh();
+    flashCenter('⇄ HANDS SWAPPED!', playerName(fx.a) + ' ⇄ ' + playerName(fx.b));
+  }
+
+  // 0 played: every hand passes to the next player in the direction of play.
+  function animateRotateFx(fx) {
+    const ps = (state.players || []).slice().sort((x, y) => x.seat - y.seat);
+    const n = ps.length;
+    if (!n) return;
+    const dir = fx.dir === -1 ? -1 : 1;
+    sfx.whoosh();
+    flashCenter('0 — PASS YOUR HAND!', dir === 1 ? 'Everyone passes clockwise' : 'Everyone passes counter-clockwise');
+    ps.forEach((p, idx) => {
+      const count = (fx.counts && fx.counts[p.seat]) || 0;
+      if (!count) return;
+      const target = ps[(((idx + dir) % n) + n) % n];
+      setTimeout(() => flyCardsBetween(p.seat, target.seat, count, { gap: 70, duration: 620, cap: 10 }), idx * 140);
+    });
+  }
+
+  // Skip Everyone (PC UNO style): a SKIPPED stamp slams onto every other
+  // player in turn order, then the actor gets a GOES AGAIN stamp.
+  function animateSkipAllFx(fx) {
+    const ps = (state.players || []).slice().sort((x, y) => x.seat - y.seat);
+    const n = ps.length;
+    if (!n) return;
+    const dir = (state && state.dir === -1) ? -1 : 1;
+    const startIdx = ps.findIndex((p) => p.seat === fx.seat);
+    if (startIdx < 0) return;
+    flashCenter('⊘ SKIP EVERYONE!', playerName(fx.seat) + ' goes again!');
+    sfx.zap();
+    let step = 0;
+    for (let k = 1; k <= n; k++) {
+      const p = ps[(((startIdx + dir * k) % n) + n) % n];
+      if (!p || p.seat === fx.seat || p.mercyOut) continue;
+      const at = 300 + step * 340;
+      step++;
+      setTimeout(() => { stampSeat(p.seat, 'SKIPPED ⊘', ''); sfx.stamp(); }, at);
+    }
+    setTimeout(() => { stampSeat(fx.seat, 'GOES AGAIN ↻', 'go-again'); sfx.jump(); }, 300 + step * 340);
+  }
+
 
   /* ---- roulette colour prompts (the drawer picks their colour) ---- */
   function promptRouletteColour(p) {
@@ -1259,12 +1400,23 @@
       av.style.background = p.seatColor;
       av.textContent = p.name.charAt(0).toUpperCase();
       div.appendChild(av);
+      if (p.mercyOut) {
+        const sk = document.createElement('span');
+        sk.className = 'opp-skull';
+        sk.textContent = '💀';
+        sk.setAttribute('aria-label', 'Eliminated (mercy rule)');
+        div.appendChild(sk);
+        const out = document.createElement('span');
+        out.className = 'opp-out';
+        out.textContent = 'OUT';
+        div.appendChild(out);
+      }
 
       const col = document.createElement('div');
       col.style.minWidth = '0';
       const nm = document.createElement('div');
       nm.className = 'oname';
-      nm.textContent = (p.mercyOut ? '💀 ' : '') + p.name + (p.mercyOut ? '' : ' \u00b7 ' + p.handCount + '\u{1F0CF}');
+      nm.textContent = p.name + (p.mercyOut ? '' : ' \u00b7 ' + p.handCount + '\u{1F0CF}');
       col.appendChild(nm);
 
       const sub = document.createElement('div');
@@ -1600,7 +1752,7 @@
       // eliminated at 25 cards (No Mercy): watching — and can see everyone's cards
       const info = $('#my-info');
       if (info) info.innerHTML = `<span class="chip hi">💀 OUT \u2014 ${esc(state.you.name)}</span>`;
-      root.innerHTML = '<div class="spectator-note">💀 You hit 25 cards \u2014 you\u2019re out and spectating. You can see everyone\u2019s cards!</div>';
+      root.innerHTML = '<div class="spectator-note"><span class="big-skull">💀</span> You hit 25 cards \u2014 you\u2019re out and spectating. You can see everyone\u2019s cards!</div>';
       return;
     }
     const sorted = sortHand(state.you.hand);

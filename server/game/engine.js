@@ -798,6 +798,7 @@ class Game {
 
       case 'skipEveryone':
         for (const i of this.activeSeats()) if (i !== seat) this.markSkip(i);
+        this.recordFx({ kind: 'skipAll', seat });
         return;
 
       case 'skipTwo': {
@@ -1201,10 +1202,13 @@ class Game {
 
   swapHands(a, b) {
     if (a === b) return;
+    const countA = this.players[a].hand.length;
+    const countB = this.players[b].hand.length;
     const t = this.players[a].hand;
     this.players[a].hand = this.players[b].hand;
     this.players[b].hand = t;
     this.logEvent(`${this.players[a].name} swaps hands with ${this.players[b].name}!`);
+    this.recordFx({ kind: 'swap', a, b, countA, countB });
     for (const i of [a, b]) {
       const p = this.players[i];
       if (p.hand.length !== 1) p.unoCalled = false;
@@ -2226,10 +2230,12 @@ class Game {
     }
     if (f.value === 0) {
       const n = this.players.length;
+      const counts = this.players.map((p) => p.hand.length);
       const newHands = new Array(n);
       for (let i = 0; i < n; i++) newHands[this.wrap(i + this.dir)] = this.players[i].hand;
       for (let i = 0; i < n; i++) this.players[i].hand = newHands[i];
       this.logEvent('0! Everyone passes their hands in the current direction.');
+      this.recordFx({ kind: 'rotate', dir: this.dir, counts });
       for (const pl of this.players) if (pl.hand.length !== 1) pl.unoCalled = false;
       this.checkMercyAll();
     }
