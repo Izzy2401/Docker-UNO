@@ -872,6 +872,54 @@ function testAnimationFx() {
   console.log('  ✓');
 }
 
+function testUnoRecallAfterDraw() {
+  console.log('• uno recall after drawing back up');
+  const mk = (n, extra = {}) => new Game(
+    validateSettings(Object.assign({ deckPack: 'classic', targetScore: 500, rules: { jumpIn: false } }, extra)),
+    Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'P' + i })),
+  );
+
+  // Saved at 1 card (unoCalled true), draws exactly 1 back to 2: the stale
+  // call must expire so UNO can be called again — regression test.
+  {
+    const g = mk(2);
+    const seat = 0;
+    const p = g.players[seat];
+    p.hand = p.hand.slice(0, 1);
+    p.unoCalled = true; // e.g. saved inside the catch window
+    g.giveCards(seat, 1, null, {});
+    assert(p.hand.length === 2, 'drew back up to exactly 2 cards');
+    assert(p.unoCalled === false, 'stale UNO call expires when drawing back to 2');
+    g.unoAction(seat); // must not throw "already called UNO"
+    assert(p.unoCalled === true, 'UNO callable again at 2 cards');
+  }
+
+  // A legitimate pre-arm at 2 is not expired by a zero-card draw.
+  {
+    const g = mk(2);
+    const seat = 0;
+    const p = g.players[seat];
+    p.hand = p.hand.slice(0, 2);
+    p.unoCalled = true; // pre-armed
+    g.giveCards(seat, 0, null, {});
+    assert(p.unoCalled === true, 'zero-card draw keeps a pre-arm at 2');
+  }
+
+  // Same expiry on the draw-until-colour path (roulette draws).
+  {
+    const g = mk(2);
+    const seat = 0;
+    const p = g.players[seat];
+    p.hand = p.hand.slice(0, 1);
+    p.unoCalled = true;
+    const before = p.hand.length;
+    const n = g.drawUntilColor(seat, 'red');
+    assert(n >= 1 && p.hand.length === before + n, 'drew until red');
+    assert(p.unoCalled === false, 'draw-until-colour: stale UNO call expires above 1 card');
+  }
+  console.log('  ✓');
+}
+
 function testRouletteAndAutoSwap() {
   console.log('• colour roulette (drawer picks) + 7-swap auto (2p)');
   const mk = (n, extra = {}) => new Game(
@@ -1343,6 +1391,7 @@ try {
   testMercyViewer();
   testSkipReview();
   testAnimationFx();
+  testUnoRecallAfterDraw();
   testUnoFlow();
   testJumpChain();
   testHugeHands();

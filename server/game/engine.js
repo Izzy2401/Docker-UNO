@@ -300,8 +300,9 @@ class Game {
     // Count only this call's own loop — nested link/boost calls count theirs.
     if (drawn) p.stats.cardsDrawn += drawn;
     if (got.length) this.recordDrawFx(seat, got);
-    // Drawing back above 2 cards expires a pre-armed UNO call.
-    if (drawn && p.hand.length > 2) p.unoCalled = false;
+    // Drawing back above 1 card expires a UNO call made for the previous
+    // 1-card state (zero-card draws keep a legitimate pre-arm at 2 intact).
+    if (drawn && p.hand.length > 1) p.unoCalled = false;
     if (drawn && !opts.noLog) this.logEvent(`${p.name} draws ${drawn} card${drawn > 1 ? 's' : ''}.`);
     if (drawn && this.link && !opts.isLinkCopy) {
       const partner = this.link[0] === seat ? this.link[1] : this.link[1] === seat ? this.link[0] : -1;
@@ -1650,7 +1651,7 @@ class Game {
     }
     if (n) p.stats.cardsDrawn += n;
     if (got.length) this.recordDrawFx(seat, got, { slow: true }); // draw-until-colour: clients pace these slowly
-    if (n && p.hand.length > 2) p.unoCalled = false;
+    if (n && p.hand.length > 1) p.unoCalled = false;
     this.checkMercy(seat, null);
     return n;
   }
@@ -1805,7 +1806,7 @@ class Game {
       this.logEvent(`${p.name} draws ${n} to match.`);
       p.stats.cardsDrawn += n;
       if (drawn.length) this.recordDrawFx(seat, drawn);
-      if (n && p.hand.length > 2) p.unoCalled = false;
+      if (n && p.hand.length > 1) p.unoCalled = false;
       this.checkMercy(seat, null);
       if (this.phase !== 'playing') return;
       if (p.mercyOut) { this.current = this.advanceFrom(seat, this.dir); this.beginTurn(); return; }
