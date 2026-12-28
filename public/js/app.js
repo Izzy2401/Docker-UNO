@@ -733,17 +733,29 @@
 
 
   /* ---- roulette colour prompts (the drawer picks their colour) ---- */
+  let rouletteModalDeadline = null;
+
   function promptRouletteColour(p) {
+    rouletteModalDeadline = p ? p.deadline : null;
     openColorModal(
       p.type === 'roulette' ? '🎡 Roulette — pick the colour you will draw until!' : '🌈 Draw until a colour — pick yours!',
       (color) => {
         if (p.type === 'roulette') send({ t: 'action', action: 'choose', kind: 'roulette', color });
         else send({ t: 'action', action: 'respond', kind: 'pickColor', color });
-      });
+      }, false, undefined, 'roulette');
   }
 
   function checkRoulettePrompt(prev, s) {
     const p = s && s.pending;
+    // If the roulette colour window is open but its step has timed out or
+    // otherwise resolved, close it — never strand the modal over live play.
+    const modalRoot = $('#modal-root');
+    const modal = $('#modal');
+    if (rouletteModalDeadline != null && modalRoot && modal && !modalRoot.hidden
+        && modal.dataset.kind === 'roulette' && (!p || p.deadline !== rouletteModalDeadline)) {
+      closeModal();
+      rouletteModalDeadline = null;
+    }
     if (!p || !p.you || p.type !== 'roulette') return; // colour-pick draw penalties use the action-bar button (challenge stays available)
     if (prev && prev.pending && prev.pending.deadline === p.deadline) return; // already prompted for this step
     promptRouletteColour(p);
@@ -2124,7 +2136,7 @@
     else modalEl.prepend(node);
   }
 
-  function openColorModal(title, onPick, flex, face) {
+  function openColorModal(title, onPick, flex, face, kind) {
     openModal(`
       <h2>${esc(title)}</h2>
       <p class="sub">You choose — the colour that continues play.</p>
@@ -2142,7 +2154,7 @@
           onPick(b.dataset.c);
         };
       });
-    }, 'color');
+    }, kind || 'color');
   }
 
   function openTargetModal(title, multi2, onPick, face) {
